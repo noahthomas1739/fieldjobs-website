@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
 
     const { jobId, userId, userAgent, referrer } = await request.json()

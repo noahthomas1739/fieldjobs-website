@@ -116,7 +116,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.variable} ${inter.className}`}>
+      <body className={`${inter.variable} ${inter.className} flex min-h-dvh flex-col`}>
         {/* Google Analytics */}
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=GA_MEASUREMENT_ID"
@@ -131,8 +131,11 @@ export default function RootLayout({
           `}
         </Script>
         
+        <a href="#main-content" className="sr-only z-[60] rounded bg-white p-3 text-brand-700 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
         <Navbar />
-        {children}
+        <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-16">
+          {children}
+        </main>
         <Footer />
       </body>
     </html>

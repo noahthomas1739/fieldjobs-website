@@ -84,7 +84,7 @@ export async function GET(request) {
 
     console.log('📋 Parameters:', { userId, employerId })
 
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })
@@ -175,7 +175,7 @@ export async function POST(request) {
       isExternal, externalUrl, externalSource, jobTitle, company 
     } = await request.json()
 
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })
@@ -443,7 +443,7 @@ export async function PUT(request) {
     const { applicationId, status, userId } = await request.json()
     console.log('📥 Request body:', { applicationId, status, userId })
     
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })

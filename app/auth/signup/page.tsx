@@ -1,26 +1,65 @@
 'use client'
 
-import { Suspense, useState } from 'react'
-import { useAuth } from '@/hooks/useAuth'
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
 import { ensureProfileRow } from '@/lib/profile'
-import { HardHat, Building2, Rocket, FileText, Loader2 } from 'lucide-react'
+import { Building2, FileText, HardHat } from 'lucide-react'
+import { AuthPanel, OAuthButtons, PasswordInput, authError, authInput, authLink, authPrimary, authSecondary, oauthOptions, type OAuthProvider } from '../auth-ui'
+import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
 
-// Only allow redirecting back to a relative, same-site path (e.g. "/employers").
-// This guards against open-redirect issues from a crafted `returnTo` query param.
-function sanitizeReturnTo(path: string | null): string | null {
-  if (!path) return null
-  if (!path.startsWith('/') || path.startsWith('//')) return null
-  return path
-}
+function AttachmentField({ id, label, accept, hint, file, onChange }: {
+  id: string
+  label: string
+  accept: string
+  hint: string
+  file: File | null
+  onChange: (file: File | null) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
 
-function LinkedInIcon() {
   return (
-    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
-    </svg>
+    <div className="mb-4 rounded-lg border border-border bg-surface p-3 sm:p-4">
+      <p className="mb-1 flex items-center gap-2 text-sm font-medium text-ink">
+        <FileText aria-hidden="true" className="size-4 shrink-0 text-brand-700" />
+        {label} (optional)
+      </p>
+      <p id={`${id}-help`} className="text-sm text-muted">{hint}</p>
+      {file && <p role="status" className="mt-2 text-sm font-medium wrap-break-word">{file.name}</p>}
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        hidden
+        onChange={(event) => {
+          const selected = event.target.files?.[0]
+          if (selected) onChange(selected)
+        }}
+      />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          aria-describedby={`${id}-help`}
+          className={authSecondary}
+        >
+          {file ? `Change ${label.toLowerCase()}` : `Choose ${label.toLowerCase()}`}
+        </button>
+        {file && (
+          <button
+            type="button"
+            onClick={() => {
+              if (input.current) input.current.value = ''
+              onChange(null)
+            }}
+            className={authSecondary}
+          >
+            Remove {label.toLowerCase()}
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -28,7 +67,6 @@ function SignupPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const supabase = createClientComponentClient()
-  const { signInWithGoogle } = useAuth()
 
   // Support being linked to directly with a known account type (e.g. from the
   // public /employers pricing page: /auth/signup?type=employer&returnTo=/employers)
@@ -50,12 +88,29 @@ function SignupPageContent() {
   const [accountType, setAccountType] = useState(initialAccountType)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
-  
+  const [provider, setProvider] = useState<OAuthProvider | null>(null)
+  const [confirmEmail, setConfirmEmail] = useState(false)
+  const [industryError, setIndustryError] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  const industryRef = useRef<HTMLFieldSetElement>(null)
+  const lastStep = useRef(step)
+
+  useEffect(() => {
+    if (lastStep.current === step) return
+    lastStep.current = step
+    headingRef.current?.focus()
+  }, [step])
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus()
+  }, [error])
+
   // Shared fields
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  
+
   // Job Seeker fields
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -64,7 +119,7 @@ function SignupPageContent() {
   const [classification, setClassification] = useState('')
   const [willingToTravel, setWillingToTravel] = useState('')
   const [industries, setIndustries] = useState<string[]>([])
-  const [skills, setSkills] = useState<string[]>([])
+  const [skills, setSkills] = useState('')
   const [yearsExperience, setYearsExperience] = useState('')
   const [desiredRate, setDesiredRate] = useState('')
   const [availabilityDate, setAvailabilityDate] = useState('')
@@ -72,8 +127,7 @@ function SignupPageContent() {
   const [clearanceLevel, setClearanceLevel] = useState('')
   const [linkedinUrl, setLinkedinUrl] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
-  const [resumeParsing, setResumeParsing] = useState(false)
-  
+
   // Employer fields
   const [companyName, setCompanyName] = useState('')
   const [contactName, setContactName] = useState('')
@@ -86,181 +140,107 @@ function SignupPageContent() {
   const [companyDescription, setCompanyDescription] = useState('')
   const [ein, setEin] = useState('')
   const [logoFile, setLogoFile] = useState<File | null>(null)
-  
+
   // Terms and preferences
   const [agreeToTerms, setAgreeToTerms] = useState(false)
   const [enableEmailAlerts, setEnableEmailAlerts] = useState(true)
   const [enableSmsAlerts, setEnableSmsAlerts] = useState(false)
-  const [enable2FA, setEnable2FA] = useState(false)
 
-  // Handle Google signup
-  const handleGoogleSignup = async (selectedAccountType: string) => {
+  async function handleOAuthSignup(selectedProvider: OAuthProvider) {
     setError('')
-    setIsLoading(true)
-    setAccountType(selectedAccountType)
-    
+    setProvider(selectedProvider)
+
     try {
-      // Store account type (and optional return destination) in localStorage
-      // to retrieve after OAuth redirect
-      localStorage.setItem('signup_account_type', selectedAccountType)
+      localStorage.setItem('signup_account_type', accountType)
       if (postSignupRedirect) {
         localStorage.setItem('signup_return_to', postSignupRedirect)
+      } else {
+        localStorage.removeItem('signup_return_to')
       }
-      
-      // signInWithGoogle() handles the redirect automatically
-      await signInWithGoogle()
-      
-      // Note: User will be redirected to Google, so we won't reach here
-      // The actual auth handling happens in the callback page
-    } catch (err) {
-      setError('An unexpected error occurred')
-      console.error('Google signup error:', err)
-      setIsLoading(false)
+    } catch {
+      // The callback can ask for an account type when storage is unavailable.
     }
-  }
 
-  // Handle LinkedIn signup
-  const handleLinkedInSignup = async (selectedAccountType: string) => {
-    setError('')
-    setIsLoading(true)
-    setAccountType(selectedAccountType)
-    
     try {
-      // Store account type (and optional return destination) in localStorage
-      // to retrieve after OAuth redirect
-      localStorage.setItem('signup_account_type', selectedAccountType)
-      if (postSignupRedirect) {
-        localStorage.setItem('signup_return_to', postSignupRedirect)
-      }
-      
-      // LinkedIn OAuth signup
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'linkedin_oidc',
-        options: {
-          redirectTo: `https://field-jobs.co/auth/callback`,
-          scopes: 'openid profile email',
-          queryParams: {
-            prompt: 'select_account'
-          }
-        }
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: selectedProvider,
+        options: oauthOptions[selectedProvider],
       })
-      
-      if (error) {
-        setError('LinkedIn signup failed. Please try again.')
-        console.error('LinkedIn signup error:', error)
-        setIsLoading(false)
-      }
-      
-      // Note: User will be redirected to LinkedIn, so we won't reach here unless there's an error
-    } catch (err) {
-      setError('An unexpected error occurred')
-      console.error('LinkedIn signup error:', err)
-      setIsLoading(false)
-    }
-  }
-
-  // Handle resume upload and parsing
-  const handleResumeUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    
-    setResumeFile(file)
-    setResumeParsing(true)
-    setError('')
-    
-    try {
-      // In a real app, you'd send this to a resume parsing API
-      // For demo, we'll simulate parsing with a timeout
-      setTimeout(() => {
-        // Simulate extracted data
-        setFirstName('John')
-        setLastName('Smith')
-        setPhone('(555) 123-4567')
-        setLocation('Houston, TX')
-        setYearsExperience('10')
-        setSkills(['Welding', 'Project Management', 'Safety Protocols', 'AutoCAD'])
-        setDesiredRate('$45-55')
-        setClassification('senior')
-        setResumeParsing(false)
-        
-        alert('Resume parsed. We\'ve auto-filled your information below — please review and update as needed.')
-      }, 2000)
-    } catch (err) {
-      setError('Error parsing resume. Please fill in the information manually.')
-      setResumeParsing(false)
+      if (error) throw error
+    } catch {
+      setError(`We couldn’t open ${selectedProvider === 'google' ? 'Google' : 'LinkedIn'}. Try again or continue with email.`)
+      setProvider(null)
     }
   }
 
   // Industry toggle handler
   const toggleIndustry = (industry: string, isEmployer = false) => {
+    setIndustryError(false)
     if (isEmployer) {
-      setCompanyIndustries(prev => 
-        prev.includes(industry) 
+      setCompanyIndustries(prev =>
+        prev.includes(industry)
           ? prev.filter(i => i !== industry)
           : [...prev, industry]
       )
     } else {
-      setIndustries(prev => 
-        prev.includes(industry) 
+      setIndustries(prev =>
+        prev.includes(industry)
           ? prev.filter(i => i !== industry)
           : [...prev, industry]
       )
     }
   }
 
-  // Validate Step 2 (Basic Info)
-  const validateStep2 = () => {
-    if (!email || !password || !confirmPassword) {
-      setError('Please fill in all required fields')
-      return false
-    }
-    
-    if (password !== confirmPassword) {
-      setError('Passwords do not match')
-      return false
-    }
-    
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters')
-      return false
-    }
-    
-    if (accountType === 'job_seeker') {
-      if (!firstName || !lastName || !phone || !location) {
-        setError('Please fill in all required fields')
-        return false
-      }
-    } else {
-      if (!companyName || !contactName || !companyPhone) {
-        setError('Please fill in all required fields')
-        return false
-      }
-    }
-    
+  function goToStep(nextStep: number) {
     setError('')
-    return true
+    setIndustryError(false)
+    setStep(nextStep)
   }
 
-  // Handle final signup
-  const handleSignup = async () => {
+  function continueToProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (password !== confirmPassword) {
+      setError('The passwords don’t match. Check the password and confirmation fields.')
+      return
+    }
+    goToStep(3)
+  }
+
+  async function handleSignup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isLoading) return
+    if ((accountType === 'job_seeker' ? industries : companyIndustries).length === 0) {
+      setIndustryError(true)
+      industryRef.current?.focus()
+      return
+    }
+
     setIsLoading(true)
     setError('')
-    
+
+    const address = email.trim()
+    const [contactFirstName, ...contactLastName] = contactName.trim().split(/\s+/)
+    const seeker = accountType === 'job_seeker'
+
     try {
       // Create auth account
       const { data: authData, error: authError } = await supabase.auth.signUp({
-        email,
+        email: address,
         password,
         options: {
+          ...(postSignupRedirect ? {
+            emailRedirectTo: new URL(withReturnTo('/auth/callback', postSignupRedirect), window.location.origin).href,
+          } : {}),
           data: {
             account_type: accountType,
-            first_name: firstName || contactName.split(' ')[0],
-            last_name: lastName || contactName.split(' ').slice(1).join(' ')
+            first_name: seeker ? firstName.trim() : contactFirstName,
+            last_name: seeker ? lastName.trim() : contactLastName.join(' ')
           }
         }
       })
-      
+
       if (authError) throw authError
+      if (!authData.user) throw new Error('We couldn’t create your account. Please try again.')
 
       // Fix for the "profile not found" bug: there's no reviewable,
       // app-level guarantee that a generic `profiles` row gets created for
@@ -270,12 +250,12 @@ function SignupPageContent() {
       if (authData.user) {
         await ensureProfileRow(supabase, authData.user, accountType)
       }
-      
+
       // Create profile based on account type
       if (accountType === 'job_seeker') {
         const profileData = {
           user_id: authData.user?.id,
-          email,
+          email: address,
           first_name: firstName,
           last_name: lastName,
           phone,
@@ -283,42 +263,42 @@ function SignupPageContent() {
           classification,
           willing_to_travel: willingToTravel,
           industries,
-          skills,
+          skills: skills.split(',').map((skill) => skill.trim()).filter(Boolean),
           years_experience: parseInt(yearsExperience) || 0,
           desired_rate: desiredRate,
-          availability_date: availabilityDate,
+          availability_date: availabilityDate || null,
           has_security_clearance: hasSecurityClearance === 'yes',
           clearance_level: clearanceLevel,
           linkedin_url: linkedinUrl,
           email_alerts: enableEmailAlerts,
           sms_alerts: enableSmsAlerts,
-          two_factor_enabled: enable2FA,
+          two_factor_enabled: false,
           created_at: new Date().toISOString()
         }
-        
+
         const { error: profileError } = await supabase
           .from('job_seeker_profiles')
           .insert(profileData)
-          
+
         if (profileError) throw profileError
-        
+
         // Upload resume if provided
         if (resumeFile && authData.user?.id) {
           const fileExt = resumeFile.name.split('.').pop()
           const fileName = `${authData.user.id}/resume.${fileExt}`
-          
+
           const { error: uploadError } = await supabase.storage
             .from('resumes')
             .upload(fileName, resumeFile)
-            
+
           if (uploadError) console.error('Resume upload error:', uploadError)
         }
-        
+
       } else {
         // Employer profile
         const profileData = {
           id: authData.user?.id,
-          email,
+          email: address,
           company_name: companyName,
           contact_name: contactName,
           phone: companyPhone,
@@ -330,387 +310,335 @@ function SignupPageContent() {
           description: companyDescription,
           ein_tax_id: ein,
           email_alerts: enableEmailAlerts,
-          two_factor_enabled: enable2FA,
+          two_factor_enabled: false,
           subscription_tier: 'free',
           created_at: new Date().toISOString()
         }
-        
+
         const { error: profileError } = await supabase
           .from('employer_profiles')
           .insert(profileData)
-          
+
         if (profileError) throw profileError
-        
+
         // Upload logo if provided
         if (logoFile && authData.user?.id) {
           const fileExt = logoFile.name.split('.').pop()
           const fileName = `${authData.user.id}/logo.${fileExt}`
-          
+
           const { error: uploadError } = await supabase.storage
             .from('company-logos')
             .upload(fileName, logoFile)
-            
+
           if (uploadError) console.error('Logo upload error:', uploadError)
         }
       }
-      
-      // Send verification email
-      alert('Account created. Please check your email to verify your account.')
-      
-      // Redirect back to where the user started (e.g. the /employers pricing
-      // page, or the free-job posting flow) if we have one, otherwise fall
-      // back to the appropriate dashboard.
-      router.push(postSignupRedirect || (accountType === 'job_seeker' ? '/dashboard' : '/employer'))
-      
-    } catch (error: any) {
-      console.error('Signup error:', error)
-      setError(error.message || 'An error occurred during signup')
+
+      if (authData.session) {
+        router.push(accountDestination(accountType, postSignupRedirect))
+      } else {
+        setConfirmEmail(true)
+      }
+    } catch (error) {
+      const message = typeof error === 'object' && error && 'message' in error ? error.message : null
+      setError(typeof message === 'string' ? message : 'We couldn’t create your account. Please try again.')
     } finally {
       setIsLoading(false)
     }
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-12">
-      <div className="max-w-4xl mx-auto px-4">
-        {/* Progress Bar */}
-        <div className="mb-8">
-          <div className="flex items-center justify-center mb-4">
-            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${step >= 1 ? 'bg-brand-600 text-white' : 'bg-gray-300'}`}>
-              1
-            </div>
-            <div className={`w-24 h-1 ${step >= 2 ? 'bg-brand-600' : 'bg-gray-300'}`} />
-            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${step >= 2 ? 'bg-brand-600 text-white' : 'bg-gray-300'}`}>
-              2
-            </div>
-            <div className={`w-24 h-1 ${step >= 3 ? 'bg-brand-600' : 'bg-gray-300'}`} />
-            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${step >= 3 ? 'bg-brand-600 text-white' : 'bg-gray-300'}`}>
-              3
-            </div>
-          </div>
-          <div className="text-center text-sm text-gray-600">
-            {step === 1 && 'Choose Account Type'}
-            {step === 2 && 'Basic Information'}
-            {step === 3 && 'Complete Your Profile'}
-          </div>
-        </div>
+  if (confirmEmail) {
+    return (
+      <AuthPanel title="Confirm your email">
+        <p role="status" className="mb-4 wrap-break-word">
+          Check <strong>{email.trim()}</strong> for a confirmation link. If you don’t see it, check your spam folder.
+        </p>
+        <Link href={withReturnTo('/auth/login', postSignupRedirect)} className={`${authPrimary} w-full`}>
+          Continue to sign in
+        </Link>
+      </AuthPanel>
+    )
+  }
 
-        <div className="bg-white rounded-lg shadow-lg p-8">
+  const stepName = ['Account type', 'Account details', 'Profile'][step - 1]
+
+  return (
+    <section className="bg-surface px-4 py-6 sm:py-12">
+      <div className="mx-auto max-w-3xl">
+        <p className="mb-3 text-sm font-medium text-brand-800">Step {step} of 3 · {stepName}</p>
+        <div className="rounded-xl border border-border bg-white p-4 shadow-sm sm:p-8">
           {error && (
-            <div className="mb-6 p-4 bg-red-100 border border-red-300 text-red-700 rounded">
+            <p ref={errorRef} tabIndex={-1} role="alert" className={`mb-4 scroll-mt-24 ${authError}`}>
               {error}
-            </div>
+            </p>
           )}
 
-          {/* Step 1: Choose Account Type */}
           {step === 1 && (
-            <div>
-              <h2 className="text-2xl font-bold text-center mb-8">Join FieldJobs</h2>
-              <p className="text-center text-gray-600 mb-8">Choose how you want to use FieldJobs</p>
+            <>
+              <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-2xl text-ink sm:text-3xl">Join FieldJobs</h1>
+              <p className="mb-5 mt-2 text-body">Choose the account that fits what you want to do.</p>
 
-              <div className="relative my-6">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-300"></div>
-                </div>
-                <div className="relative flex justify-center text-sm">
-                  <span className="px-2 bg-white text-gray-500">Choose your account type</span>
-                </div>
-              </div>
-              
-              <div className="grid md:grid-cols-2 gap-6">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setAccountType('job_seeker')
-                    setStep(2)
+                    goToStep(2)
                   }}
-                  className="p-8 border-2 border-gray-200 rounded-lg hover:border-brand-600 hover:shadow-lg transition-all text-center"
+                  className={`${authSecondary} justify-start gap-3 px-4 py-4 text-left`}
                 >
-                  <HardHat size={40} className="mx-auto mb-4 text-muted" />
-                  <h3 className="text-xl font-semibold mb-2">I'm Looking for Work</h3>
-                  <p className="text-gray-600">Find technical jobs, get alerts, and apply with one click</p>
+                  <HardHat aria-hidden="true" className="size-6 shrink-0 text-brand-700" />
+                  <span className="grid gap-1">
+                    <span>I’m looking for work</span>
+                    <span className="text-sm font-normal text-body">Find field jobs, save openings, and manage applications.</span>
+                  </span>
                 </button>
-                
                 <button
+                  type="button"
                   onClick={() => {
                     setAccountType('employer')
-                    setStep(2)
+                    goToStep(2)
                   }}
-                  className="p-8 border-2 border-gray-200 rounded-lg hover:border-brand-600 hover:shadow-lg transition-all text-center"
+                  className={`${authSecondary} justify-start gap-3 px-4 py-4 text-left`}
                 >
-                  <Building2 size={40} className="mx-auto mb-4 text-muted" />
-                  <h3 className="text-xl font-semibold mb-2">I'm an Employer</h3>
-                  <p className="text-gray-600">Post jobs, search resumes, and find qualified candidates</p>
+                  <Building2 aria-hidden="true" className="size-6 shrink-0 text-brand-700" />
+                  <span className="grid gap-1">
+                    <span>I’m hiring</span>
+                    <span className="text-sm font-normal text-body">Post jobs, review applications, and find candidates.</span>
+                  </span>
                 </button>
               </div>
-              
-              <p className="text-center mt-8 text-gray-600">
-                Already have an account? <Link href="/auth/login" className="text-brand-600 hover:underline">Log in</Link>
+
+              <p className="mt-4 text-sm text-body">
+                Already have an account?{' '}
+                <Link href={withReturnTo('/auth/login', postSignupRedirect)} className={`${authLink} inline-flex min-h-11 items-center`}>Sign in</Link>
               </p>
-            </div>
+            </>
           )}
 
-          {/* Step 2: Basic Information */}
           {step === 2 && (
-            <div>
-              <h2 className="text-2xl font-bold mb-6">
-                {accountType === 'job_seeker' ? 'Create Your Profile' : 'Company Information'}
-              </h2>
+            <>
+              <h1 ref={headingRef} tabIndex={-1} className="mb-5 scroll-mt-24 text-2xl text-ink sm:text-3xl">
+                {accountType === 'job_seeker' ? 'Create your job seeker account' : 'Create your employer account'}
+              </h1>
 
-              {/* Quick OAuth Signup Options */}
-              <div className="mb-8 p-6 bg-brand-50 rounded-lg border border-brand-200">
-                <h3 className="text-lg font-semibold text-center mb-4 flex items-center justify-center gap-2">
-                  <Rocket size={18} className="text-brand-600" />
-                  Quick Signup as {accountType === 'job_seeker' ? 'Job Seeker' : 'Employer'}
-                </h3>
-                
-                {/* Google Signup */}
-                <div className="mb-4">
-                  <button
-                    onClick={() => handleGoogleSignup(accountType)}
-                    disabled={isLoading}
-                    className="w-full flex items-center justify-center gap-3 bg-white border border-gray-300 text-gray-700 px-4 py-3 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <svg className="w-5 h-5" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                    </svg>
-                    Continue with Google
-                  </button>
-                </div>
-
-                {/* LinkedIn Signup */}
-                <div className="mb-4">
-                  <button
-                    onClick={() => handleLinkedInSignup(accountType)}
-                    disabled={isLoading}
-                    className="w-full flex items-center justify-center gap-3 bg-[#0077B5] hover:bg-[#005885] text-white px-4 py-3 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <LinkedInIcon />
-                    Continue with LinkedIn
-                  </button>
-                </div>
-
-                <div className="relative">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-gray-300"></div>
-                  </div>
-                  <div className="relative flex justify-center text-sm">
-                    <span className="px-2 bg-brand-50 text-gray-500">Or continue with email</span>
-                  </div>
-                </div>
+              <OAuthButtons disabled={provider !== null} pending={provider} onSelect={handleOAuthSignup} />
+              <div className="my-5 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+                Or continue with email
               </div>
-              
-              {accountType === 'job_seeker' ? (
-                <>
-                  {/* Resume Upload Section */}
-                  <div className="mb-6 p-6 bg-brand-50 rounded-lg border-2 border-dashed border-brand-300">
-                    <h3 className="text-lg font-semibold mb-2 flex items-center gap-2">
-                      <FileText size={18} className="text-brand-600" />
-                      Quick Setup with Resume
-                    </h3>
-                    <p className="text-gray-600 mb-4">Upload your resume and we'll auto-fill your information</p>
-                    <input
-                      type="file"
-                      accept=".pdf,.doc,.docx"
-                      onChange={handleResumeUpload}
-                      disabled={resumeParsing}
-                      className="w-full"
-                    />
-                    {resumeParsing && (
-                      <div className="mt-2 text-brand-600 flex items-center gap-2">
-                        <Loader2 size={16} className="animate-spin" />
-                        Parsing your resume...
+
+              <form onSubmit={continueToProfile}>
+                <fieldset disabled={provider !== null} className="min-w-0">
+                  {accountType === 'job_seeker' ? (
+                    <>
+                      <AttachmentField
+                        id="resume"
+                        label="Resume"
+                        accept=".pdf,.doc,.docx"
+                        hint="PDF, DOC, or DOCX. Your resume uploads after you create your account."
+                        file={resumeFile}
+                        onChange={setResumeFile}
+                      />
+
+                      <div className="mb-4 grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="firstName" className="block text-sm font-medium text-gray-700 mb-1">
+                            First Name *
+                          </label>
+                          <input
+                            id="firstName"
+                            name="firstName"
+                            autoComplete="given-name"
+                            type="text"
+                            value={firstName}
+                            onChange={(e) => setFirstName(e.target.value)}
+                            className={authInput}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="lastName" className="block text-sm font-medium text-gray-700 mb-1">
+                            Last Name *
+                          </label>
+                          <input
+                            id="lastName"
+                            name="lastName"
+                            autoComplete="family-name"
+                            type="text"
+                            value={lastName}
+                            onChange={(e) => setLastName(e.target.value)}
+                            className={authInput}
+                            required
+                          />
+                        </div>
                       </div>
-                    )}
-                  </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mb-4">
+                        <label htmlFor="companyName" className="block text-sm font-medium text-gray-700 mb-1">
+                          Company Name *
+                        </label>
+                        <input
+                          id="companyName"
+                          name="companyName"
+                          autoComplete="organization"
+                          type="text"
+                          value={companyName}
+                          onChange={(e) => setCompanyName(e.target.value)}
+                          className={authInput}
+                          required
+                        />
+                      </div>
+                      <div className="mb-4">
+                        <label htmlFor="contactName" className="block text-sm font-medium text-gray-700 mb-1">
+                          Your Name *
+                        </label>
+                        <input
+                          id="contactName"
+                          name="contactName"
+                          autoComplete="name"
+                          type="text"
+                          value={contactName}
+                          onChange={(e) => setContactName(e.target.value)}
+                          className={authInput}
+                          placeholder="Hiring Manager Name"
+                          required
+                        />
+                      </div>
+                    </>
+                  )}
 
-                  <div className="grid md:grid-cols-2 gap-4 mb-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        First Name *
-                      </label>
-                      <input
-                        type="text"
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Last Name *
-                      </label>
-                      <input
-                        type="text"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                        required
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Company Name *
+                    <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
+                      Email Address *
                     </label>
                     <input
-                      type="text"
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      id="email"
+                      name="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className={authInput}
                       required
                     />
                   </div>
+
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Your Name *
+                    <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">
+                      Phone Number *
                     </label>
                     <input
-                      type="text"
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                      placeholder="Hiring Manager Name"
+                      id="phone"
+                      name="phone"
+                      autoComplete="tel"
+                      type="tel"
+                      value={accountType === 'job_seeker' ? phone : companyPhone}
+                      onChange={(e) => accountType === 'job_seeker' ? setPhone(e.target.value) : setCompanyPhone(e.target.value)}
+                      className={authInput}
+                      placeholder="(555) 123-4567"
                       required
                     />
                   </div>
-                </>
-              )}
 
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Email Address *
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  required
-                />
-              </div>
+                  {accountType === 'job_seeker' && (
+                    <div className="mb-4">
+                      <label htmlFor="location" className="block text-sm font-medium text-gray-700 mb-1">
+                        Location *
+                      </label>
+                      <input
+                        id="location"
+                        name="location"
+                        autoComplete="address-level2"
+                        type="text"
+                        value={location}
+                        onChange={(e) => setLocation(e.target.value)}
+                        className={authInput}
+                        placeholder="City, State"
+                        required
+                      />
+                    </div>
+                  )}
 
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Phone Number *
-                </label>
-                <input
-                  type="tel"
-                  value={accountType === 'job_seeker' ? phone : companyPhone}
-                  onChange={(e) => accountType === 'job_seeker' ? setPhone(e.target.value) : setCompanyPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  placeholder="(555) 123-4567"
-                  required
-                />
-              </div>
+                  {accountType === 'employer' && (
+                    <div className="mb-4">
+                      <label htmlFor="website" className="block text-sm font-medium text-gray-700 mb-1">
+                        Company Website *
+                      </label>
+                      <input
+                        id="website"
+                        name="website"
+                        autoComplete="url"
+                        type="url"
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                        className={authInput}
+                        placeholder="https://yourcompany.com"
+                        required
+                      />
+                    </div>
+                  )}
 
-              {accountType === 'job_seeker' && (
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Location *
-                  </label>
-                  <input
-                    type="text"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    placeholder="City, State"
-                    required
-                  />
+                  <div className="mb-4 grid gap-4 md:grid-cols-2">
+                    <PasswordInput
+                      id="password"
+                      name="password"
+                      label="Password *"
+                      autoComplete="new-password"
+                      hint="Use at least 8 characters."
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <PasswordInput
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      label="Confirm password *"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                </fieldset>
+
+                <div className="mt-6 grid grid-cols-[auto_1fr] gap-3 sm:flex sm:justify-between">
+                  <button type="button" onClick={() => goToStep(1)} disabled={provider !== null} className={authSecondary}>
+                    Back
+                  </button>
+                  <button type="submit" disabled={provider !== null} className={authPrimary}>
+                    Continue to profile
+                  </button>
                 </div>
-              )}
-
-              {accountType === 'employer' && (
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Company Website *
-                  </label>
-                  <input
-                    type="url"
-                    value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    placeholder="https://yourcompany.com"
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="grid md:grid-cols-2 gap-4 mb-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Password *
-                  </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    required
-                  />
-                  <p className="text-xs text-gray-500 mt-1">At least 8 characters</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Confirm Password *
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-between mt-6">
-                <button
-                  onClick={() => setStep(1)}
-                  className="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-                >
-                  Back
-                </button>
-                <button
-                  onClick={() => {
-                    if (validateStep2()) {
-                      setStep(3)
-                    }
-                  }}
-                  className="px-6 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700"
-                >
-                  Continue
-                </button>
-              </div>
-            </div>
+              </form>
+            </>
           )}
 
-          {/* Step 3: Additional Information */}
           {step === 3 && (
-            <div>
-              <h2 className="text-2xl font-bold mb-6">Complete Your Profile</h2>
-              
+            <form onSubmit={handleSignup}>
+              <h1 ref={headingRef} tabIndex={-1} className="mb-5 scroll-mt-24 text-2xl text-ink sm:text-3xl">Complete your profile</h1>
+
               {accountType === 'job_seeker' ? (
                 <>
                   {/* Job Seeker Additional Info */}
                   <div className="mb-6">
-                    <h3 className="text-lg font-semibold mb-4">Professional Information</h3>
-                    
-                    <div className="grid md:grid-cols-2 gap-4 mb-4">
+                    <h2 className="mb-4 text-lg font-semibold">Professional information</h2>
+
+                    <div className="mb-4 grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="classification" className="block text-sm font-medium text-gray-700 mb-1">
                           Classification *
                         </label>
                         <select
+                          id="classification"
+                          name="classification"
                           value={classification}
                           onChange={(e) => setClassification(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                           required
                         >
                           <option value="">Select Classification</option>
@@ -722,54 +650,62 @@ function SignupPageContent() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="yearsExperience" className="block text-sm font-medium text-gray-700 mb-1">
                           Years of Experience *
                         </label>
                         <input
+                          id="yearsExperience"
+                          name="yearsExperience"
                           type="number"
                           value={yearsExperience}
                           onChange={(e) => setYearsExperience(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                           min="0"
                           required
                         />
                       </div>
                     </div>
 
-                    <div className="grid md:grid-cols-2 gap-4 mb-4">
+                    <div className="mb-4 grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="desiredRate" className="block text-sm font-medium text-gray-700 mb-1">
                           Desired Hourly Rate
                         </label>
                         <input
+                          id="desiredRate"
+                          name="desiredRate"
                           type="text"
                           value={desiredRate}
                           onChange={(e) => setDesiredRate(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                           placeholder="$45-55/hr"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="availabilityDate" className="block text-sm font-medium text-gray-700 mb-1">
                           Available Starting
                         </label>
                         <input
+                          id="availabilityDate"
+                          name="availabilityDate"
                           type="date"
                           value={availabilityDate}
                           onChange={(e) => setAvailabilityDate(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={`${authInput} max-w-full appearance-none`}
                         />
                       </div>
                     </div>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="willingToTravel" className="block text-sm font-medium text-gray-700 mb-1">
                         Willing to Travel? *
                       </label>
                       <select
+                        id="willingToTravel"
+                        name="willingToTravel"
                         value={willingToTravel}
                         onChange={(e) => setWillingToTravel(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                         required
                       >
                         <option value="">Select Option</option>
@@ -780,16 +716,18 @@ function SignupPageContent() {
                     </div>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="hasSecurityClearance" className="block text-sm font-medium text-gray-700 mb-1">
                         Security Clearance
                       </label>
                       <select
+                        id="hasSecurityClearance"
+                        name="hasSecurityClearance"
                         value={hasSecurityClearance}
                         onChange={(e) => {
                           setHasSecurityClearance(e.target.value)
                           if (e.target.value === 'no') setClearanceLevel('')
                         }}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                       >
                         <option value="no">No security clearance</option>
                         <option value="yes">Yes - I have clearance</option>
@@ -798,13 +736,15 @@ function SignupPageContent() {
 
                     {hasSecurityClearance === 'yes' && (
                       <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="clearanceLevel" className="block text-sm font-medium text-gray-700 mb-1">
                           Clearance Level
                         </label>
                         <select
+                          id="clearanceLevel"
+                          name="clearanceLevel"
                           value={clearanceLevel}
                           onChange={(e) => setClearanceLevel(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                         >
                           <option value="">Select Level</option>
                           <option value="confidential">Confidential</option>
@@ -816,87 +756,90 @@ function SignupPageContent() {
                     )}
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="linkedinUrl" className="block text-sm font-medium text-gray-700 mb-1">
                         LinkedIn Profile (Optional)
                       </label>
                       <input
+                        id="linkedinUrl"
+                        name="linkedinUrl"
                         type="url"
                         value={linkedinUrl}
                         onChange={(e) => setLinkedinUrl(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                         placeholder="https://linkedin.com/in/yourprofile"
                       />
                     </div>
 
-                    <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Industries of Interest * (Select all that apply)
-                      </label>
-                      <div className="border border-gray-300 rounded-lg p-4 max-h-64 overflow-y-auto">
+                    <fieldset ref={industryRef} tabIndex={-1} aria-describedby="industry-help" className="mb-4 min-w-0 scroll-mt-24">
+                      <legend className="text-sm font-medium text-ink">Industries of Interest *</legend>
+                      <p id="industry-help" className={`mb-2 text-sm ${industryError ? "font-medium text-red-800" : "text-muted"}`} role={industryError ? "alert" : undefined}>Select at least one industry.</p>
+                      <div className="rounded-lg border border-border p-3 sm:p-4">
                         <div className="space-y-4">
                           <div>
                             <div className="font-semibold text-brand-600 mb-2">Energy & Power</div>
-                            <div className="grid grid-cols-2 gap-2 ml-4">
+                            <div className="grid gap-x-3 sm:grid-cols-2">
                               {['nuclear', 'power-generation', 'alt-energy', 'electric-td'].map(ind => (
-                                <label key={ind} className="flex items-center">
+                                <label key={ind} className="flex min-h-11 items-center gap-3 py-1.5">
                                   <input
                                     type="checkbox"
                                     checked={industries.includes(ind)}
                                     onChange={() => toggleIndustry(ind)}
-                                    className="mr-2"
+                                    className="size-4 shrink-0 accent-brand-700"
                                   />
-                                  {ind.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                  {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                                 </label>
                               ))}
                             </div>
                           </div>
-                          
+
                           <div>
                             <div className="font-semibold text-brand-600 mb-2">Defense & Government</div>
-                            <div className="grid grid-cols-2 gap-2 ml-4">
+                            <div className="grid gap-x-3 sm:grid-cols-2">
                               {['homeland', 'aerospace'].map(ind => (
-                                <label key={ind} className="flex items-center">
+                                <label key={ind} className="flex min-h-11 items-center gap-3 py-1.5">
                                   <input
                                     type="checkbox"
                                     checked={industries.includes(ind)}
                                     onChange={() => toggleIndustry(ind)}
-                                    className="mr-2"
+                                    className="size-4 shrink-0 accent-brand-700"
                                   />
                                   {ind === 'homeland' ? 'Homeland/DoD/Fed Gov' : 'Aerospace'}
                                 </label>
                               ))}
                             </div>
                           </div>
-                          
+
                           <div>
                             <div className="font-semibold text-brand-600 mb-2">Industrial</div>
-                            <div className="grid grid-cols-2 gap-2 ml-4">
+                            <div className="grid gap-x-3 sm:grid-cols-2">
                               {['construction', 'manufacturing', 'shipyard', 'petrochem'].map(ind => (
-                                <label key={ind} className="flex items-center">
+                                <label key={ind} className="flex min-h-11 items-center gap-3 py-1.5">
                                   <input
                                     type="checkbox"
                                     checked={industries.includes(ind)}
                                     onChange={() => toggleIndustry(ind)}
-                                    className="mr-2"
+                                    className="size-4 shrink-0 accent-brand-700"
                                   />
-                                  {ind.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                  {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                                 </label>
                               ))}
                             </div>
                           </div>
                         </div>
                       </div>
-                    </div>
+                    </fieldset>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="skills" className="block text-sm font-medium text-gray-700 mb-1">
                         Key Skills (comma separated)
                       </label>
                       <input
+                        id="skills"
+                        name="skills"
                         type="text"
-                        value={skills.join(', ')}
-                        onChange={(e) => setSkills(e.target.value.split(',').map(s => s.trim()).filter(s => s))}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        value={skills}
+                        onChange={(e) => setSkills(e.target.value)}
+                        className={authInput}
                         placeholder="Welding, AutoCAD, Project Management"
                       />
                     </div>
@@ -906,17 +849,19 @@ function SignupPageContent() {
                 <>
                   {/* Employer Additional Info */}
                   <div className="mb-6">
-                    <h3 className="text-lg font-semibold mb-4">Company Details</h3>
-                    
-                    <div className="grid md:grid-cols-2 gap-4 mb-4">
+                    <h2 className="mb-4 text-lg font-semibold">Company details</h2>
+
+                    <div className="mb-4 grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="companySize" className="block text-sm font-medium text-gray-700 mb-1">
                           Company Size
                         </label>
                         <select
+                          id="companySize"
+                          name="companySize"
                           value={companySize}
                           onChange={(e) => setCompanySize(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                         >
                           <option value="">Select Size</option>
                           <option value="1-10">1-10 employees</option>
@@ -928,14 +873,16 @@ function SignupPageContent() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label htmlFor="yearEstablished" className="block text-sm font-medium text-gray-700 mb-1">
                           Year Established
                         </label>
                         <input
+                          id="yearEstablished"
+                          name="yearEstablished"
                           type="number"
                           value={yearEstablished}
                           onChange={(e) => setYearEstablished(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={authInput}
                           min="1900"
                           max={new Date().getFullYear()}
                           placeholder="2010"
@@ -944,168 +891,148 @@ function SignupPageContent() {
                     </div>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="ein" className="block text-sm font-medium text-gray-700 mb-1">
                         EIN/Tax ID (Optional - for verification)
                       </label>
                       <input
+                        id="ein"
+                        name="ein"
                         type="text"
                         value={ein}
                         onChange={(e) => setEin(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                         placeholder="12-3456789"
                       />
                     </div>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="companyLinkedin" className="block text-sm font-medium text-gray-700 mb-1">
                         Company LinkedIn (Optional)
                       </label>
                       <input
+                        id="companyLinkedin"
+                        name="companyLinkedin"
                         type="url"
                         value={companyLinkedin}
                         onChange={(e) => setCompanyLinkedin(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                         placeholder="https://linkedin.com/company/yourcompany"
                       />
                     </div>
 
-                    <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Industries * (Select all that apply)
-                      </label>
-                      <div className="border border-gray-300 rounded-lg p-4 max-h-64 overflow-y-auto">
-                        <div className="grid grid-cols-2 gap-2">
+                    <fieldset ref={industryRef} tabIndex={-1} aria-describedby="industry-help" className="mb-4 min-w-0 scroll-mt-24">
+                      <legend className="text-sm font-medium text-ink">Industries *</legend>
+                      <p id="industry-help" className={`mb-2 text-sm ${industryError ? "font-medium text-red-800" : "text-muted"}`} role={industryError ? "alert" : undefined}>Select at least one industry.</p>
+                      <div className="rounded-lg border border-border p-3 sm:p-4">
+                        <div className="grid gap-x-3 sm:grid-cols-2">
                           {[
                             'nuclear', 'power-generation', 'petrochem', 'alt-energy',
                             'electric-td', 'construction', 'homeland', 'shipyard',
                             'computer', 'aerospace', 'medical', 'manufacturing'
                           ].map(ind => (
-                            <label key={ind} className="flex items-center">
+                            <label key={ind} className="flex min-h-11 items-center gap-3 py-1.5">
                               <input
                                 type="checkbox"
                                 checked={companyIndustries.includes(ind)}
                                 onChange={() => toggleIndustry(ind, true)}
-                                className="mr-2"
+                                className="size-4 shrink-0 accent-brand-700"
                               />
-                              {ind.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                              {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                             </label>
                           ))}
                         </div>
                       </div>
-                    </div>
+                    </fieldset>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                      <label htmlFor="companyDescription" className="block text-sm font-medium text-gray-700 mb-1">
                         Company Description
                       </label>
                       <textarea
+                        id="companyDescription"
+                        name="companyDescription"
                         value={companyDescription}
                         onChange={(e) => setCompanyDescription(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        className={authInput}
                         rows={3}
                         placeholder="Brief description of your company..."
                       />
                     </div>
 
-                    <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Company Logo (Optional)
-                      </label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => setLogoFile(e.target.files?.[0] || null)}
-                        className="w-full"
-                      />
-                    </div>
+                    <AttachmentField
+                      id="logo"
+                      label="Company logo"
+                      accept="image/*"
+                      hint="Your logo uploads after you create your account."
+                      file={logoFile}
+                      onChange={setLogoFile}
+                    />
                   </div>
                 </>
               )}
 
               {/* Terms and Preferences */}
               <div className="border-t pt-6">
-                <h3 className="text-lg font-semibold mb-4">Preferences & Security</h3>
-                
+                <h2 className="mb-4 text-lg font-semibold">Notifications and terms</h2>
+
                 <div className="space-y-3">
-                  <label className="flex items-center">
+                  <label className="flex min-h-11 items-center gap-3 py-1.5">
                     <input
                       type="checkbox"
                       checked={enableEmailAlerts}
                       onChange={(e) => setEnableEmailAlerts(e.target.checked)}
-                      className="mr-3"
+                      className="size-4 shrink-0 accent-brand-700"
                     />
                     <span>Send me email notifications about {accountType === 'job_seeker' ? 'new jobs' : 'applications'}</span>
                   </label>
-                  
+
                   {accountType === 'job_seeker' && (
-                    <label className="flex items-center">
+                    <label className="flex min-h-11 items-center gap-3 py-1.5">
                       <input
                         type="checkbox"
                         checked={enableSmsAlerts}
                         onChange={(e) => setEnableSmsAlerts(e.target.checked)}
-                        className="mr-3"
+                        className="size-4 shrink-0 accent-brand-700"
                       />
                       <span>Send SMS alerts for urgent opportunities (standard rates apply)</span>
                     </label>
                   )}
-                  
-                  <label className="flex items-center">
-                    <input
-                      type="checkbox"
-                      checked={enable2FA}
-                      onChange={(e) => setEnable2FA(e.target.checked)}
-                      className="mr-3"
-                    />
-                    <span>Enable two-factor authentication (recommended)</span>
-                  </label>
-                  
-                  <label className="flex items-center">
+
+                  <label className="flex min-h-11 items-center gap-3 py-1.5">
                     <input
                       type="checkbox"
                       checked={agreeToTerms}
                       onChange={(e) => setAgreeToTerms(e.target.checked)}
-                      className="mr-3"
+                      className="size-4 shrink-0 accent-brand-700"
                       required
                     />
                     <span>
-                      I agree to the <Link href="/terms" className="text-brand-600 hover:underline">Terms of Service</Link> and{' '}
-                      <Link href="/privacy" className="text-brand-600 hover:underline">Privacy Policy</Link> *
+                      I agree to the <Link href="/terms" target="_blank" rel="noopener" className={authLink}>Terms of Service</Link> and{' '}
+                      <Link href="/privacy" target="_blank" rel="noopener" className={authLink}>Privacy Policy</Link> *
                     </span>
                   </label>
                 </div>
               </div>
 
-              <div className="flex justify-between mt-6">
-                <button
-                  onClick={() => setStep(2)}
-                  className="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-                >
+              <div className="mt-6 grid grid-cols-[auto_1fr] gap-3 sm:flex sm:justify-between">
+                <button type="button" onClick={() => goToStep(2)} disabled={isLoading} className={authSecondary}>
                   Back
                 </button>
-                <button
-                  onClick={handleSignup}
-                  disabled={!agreeToTerms || isLoading || (accountType === 'job_seeker' ? industries.length === 0 : companyIndustries.length === 0)}
-                  className="px-6 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isLoading ? 'Creating Account...' : 'Create Account'}
+                <button type="submit" disabled={isLoading} className={authPrimary}>
+                  {isLoading ? 'Creating account…' : 'Create account'}
                 </button>
               </div>
-            </div>
+            </form>
           )}
         </div>
       </div>
-    </div>
+    </section>
   )
 }
 
-// Main component with Suspense wrapper (required for useSearchParams)
 export default function SignupPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-2xl">Loading...</div>
-      </div>
-    }>
+    <Suspense fallback={<AuthPanel title="Join FieldJobs"><p role="status">Loading signup…</p></AuthPanel>}>
       <SignupPageContent />
     </Suspense>
   )

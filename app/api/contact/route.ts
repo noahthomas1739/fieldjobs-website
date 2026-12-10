@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sendEmail, emailTemplates } from '@/lib/email'
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,9 +34,12 @@ export async function POST(request: NextRequest) {
       recipientEmail = 'Employers@field-jobs.co'
     }
 
-    // Send email using the new contact email service
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'https://field-jobs.co'}/api/send-contact-email`, {
+      const isLocalDevelopment =
+        process.env.NODE_ENV === 'development' && ['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname)
+      const emailOrigin = process.env.NEXT_PUBLIC_BASE_URL || (isLocalDevelopment ? request.nextUrl.origin : 'https://field-jobs.co')
+      const emailUrl = new URL('/api/send-contact-email', emailOrigin)
+      const response = await fetch(emailUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -51,20 +53,22 @@ export async function POST(request: NextRequest) {
 
       const result = await response.json()
       
-      if (result.success) {
-        console.log('📧 Contact form email sent successfully:', result)
-      } else {
-        console.error('📧 Contact form email failed:', result)
+      if (response.ok && result.success) {
+        return NextResponse.json({
+          success: true,
+          message: 'Message sent successfully',
+        })
       }
+
+      console.error('Contact email service rejected the message:', response.status, result.error)
     } catch (emailError) {
-      console.error('📧 Failed to send contact form email:', emailError)
-      // Don't fail the request if email fails
+      console.error('Failed to reach the contact email service:', emailError)
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'Message sent successfully! We\'ll get back to you soon.',
-    })
+    return NextResponse.json(
+      { error: 'Please try sending your message again.' },
+      { status: 502 },
+    )
   } catch (error) {
     console.error('Contact form error:', error)
     return NextResponse.json(

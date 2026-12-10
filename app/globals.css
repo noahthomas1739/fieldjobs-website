@@ -166,13 +166,35 @@ body {
    Default heading weight/tracking so pages that use plain <h1>-<h3> tags
    (job detail modals, legal pages, etc.) get consistent styling for free;
    pages using Tailwind utility classes can still override per element. */
-h1, h2, h3, h4 {
-  color: var(--color-ink);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
+@layer base {
+  h1, h2, h3, h4 {
+    color: var(--color-ink);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+  }
+
+  p {
+    line-height: 1.6;
+  }
 }
 
-p {
-  line-height: 1.6;
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-brand-800);
+  outline-offset: 2px;
+}
+
+:where(nav, footer) :where(a, button):focus-visible {
+  outline-color: var(--color-brand-300);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

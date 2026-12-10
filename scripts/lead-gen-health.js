@@ -210,8 +210,11 @@ async function getLeadGenStats() {
 
   const hunterUsed = usage.hunter || 0;
   const snovUsed = usage.snov || 0;
+  const apolloUsed = usage.apollo || 0;
   const totalRemaining =
-    Math.max(0, HUNTER_LIMIT - hunterUsed) + Math.max(0, SNOV_LIMIT - snovUsed);
+    Math.max(0, HUNTER_LIMIT - hunterUsed) +
+    Math.max(0, SNOV_LIMIT - snovUsed) +
+    Math.max(0, APOLLO_LIMIT - apolloUsed);
 
   return {
     config: configStatus,

@@ -2,6 +2,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import * as Tabs from '@radix-ui/react-tabs'
 import { Calendar, AlertTriangle, FileText, Check, ExternalLink } from 'lucide-react'
 
 const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) => {
@@ -9,7 +11,10 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
   const [isLoading, setIsLoading] = useState(false)
   const [billingHistory, setBillingHistory] = useState([])
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
+  const [billingError, setBillingError] = useState('')
+  const [billingLoading, setBillingLoading] = useState(false)
+  const [billingStatus, setBillingStatus] = useState('')
+  const [cancelError, setCancelError] = useState('')
   const [scheduledChanges, setScheduledChanges] = useState([])
 
   useEffect(() => {
@@ -24,32 +29,22 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
   }, [activeTab, subscription, user?.id])
 
   const loadBillingHistory = async () => {
+    setBillingLoading(true)
+    setBillingError('')
     try {
-      setIsLoading(true)
-      console.log('Loading billing history for user:', user.id)
       const response = await fetch('/api/stripe/manage-subscription', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'get_billing_history',
-          userId: user.id
-        })
+        body: JSON.stringify({ action: 'get_billing_history', userId: user.id }),
       })
-
       const data = await response.json()
-      console.log('Billing history response:', data)
-      if (data.success) {
-        console.log('Setting billing history:', data.billingHistory?.length || 0, 'invoices')
-        setBillingHistory(data.billingHistory || [])
-      } else {
-        console.error('Error loading billing history:', data.error)
-        alert(`Unable to load billing history: ${data.message || data.error}`)
-      }
+      if (!response.ok || !data.success) throw new Error(data.message || data.error)
+      setBillingHistory(data.billingHistory || [])
     } catch (error) {
       console.error('Error loading billing history:', error)
-      alert('Error loading billing history. Please try again.')
+      setBillingError('Couldn’t load billing history. Try refreshing.')
     } finally {
-      setIsLoading(false)
+      setBillingLoading(false)
     }
   }
 
@@ -68,6 +63,7 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
   }
 
   const handleCancelSubscription = async () => {
+    setCancelError('')
     try {
       setIsLoading(true)
       const response = await fetch('/api/stripe/manage-subscription', {
@@ -81,15 +77,15 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
 
       const data = await response.json()
       if (data.success) {
-        alert(data.message)
+        setBillingStatus(data.message || 'Subscription cancellation scheduled.')
         onSubscriptionUpdate()
         setShowCancelConfirm(false)
       } else {
-        alert('Error cancelling subscription. Please try again.')
+        setCancelError('Couldn’t cancel your subscription. Try again.')
       }
     } catch (error) {
       console.error('Error cancelling subscription:', error)
-      alert('Error cancelling subscription. Please try again.')
+      setCancelError('Couldn’t cancel your subscription. Try again.')
     } finally {
       setIsLoading(false)
     }
@@ -141,7 +137,6 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
         alert(`Upgraded to ${planName} plan.`)
         onSubscriptionUpdate()
         loadScheduledChanges() // Reload scheduled changes
-        setShowUpgradeModal(false)
       } else {
         alert('Error upgrading subscription. Please try again.')
       }
@@ -247,35 +242,27 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
   const isSubscriptionCancelled = subscription?.status === 'cancelled' || subscription?.cancelled_at
 
   return (
-    <div className="bg-white rounded-lg shadow p-6">
-      <h3 className="text-xl font-semibold mb-6">Subscription Management</h3>
-      
-      {/* Tab Navigation */}
-      <div className="flex gap-2 mb-6 border-b">
-        {[
-          { id: 'overview', label: 'Overview' },
-          { id: 'billing', label: 'Billing History' }
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 font-medium transition-colors ${
-              activeTab === tab.id 
-                ? 'text-brand-600 border-b-2 border-brand-600' 
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+    <Dialog.Root open={showCancelConfirm} onOpenChange={open => {
+      if (isLoading) return
+      setCancelError('')
+      setShowCancelConfirm(open)
+    }}>
+      <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="rounded-lg bg-white p-4 shadow sm:p-6">
+        <h3 className="mb-4 text-xl font-semibold">Subscription management</h3>
 
-      {/* Overview Tab */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6">
+        <Tabs.List aria-label="Subscription management" className="mb-5 flex flex-wrap gap-2 border-b border-gray-200">
+          <Tabs.Trigger value="overview" className="min-h-11 border-b-2 border-transparent px-2 text-sm font-medium text-gray-700 data-[state=active]:border-brand-600 data-[state=active]:text-brand-700 sm:px-4">
+            Overview
+          </Tabs.Trigger>
+          <Tabs.Trigger value="billing" className="min-h-11 border-b-2 border-transparent px-2 text-sm font-medium text-gray-700 data-[state=active]:border-brand-600 data-[state=active]:text-brand-700 sm:px-4">
+            Billing history
+          </Tabs.Trigger>
+        </Tabs.List>
+
+        <Tabs.Content value="overview" className="space-y-6">
           {/* Current Plan Status */}
-          <div className={`p-6 rounded-lg ${isSubscriptionCancelled ? 'bg-red-50 border border-red-200' : 'bg-gradient-to-r from-brand-600 to-brand-700 text-white'}`}>
-            <div className="flex justify-between items-center">
+          <div className={`p-4 sm:p-6 rounded-lg ${isSubscriptionCancelled ? 'bg-red-50 border border-red-200' : 'bg-gradient-to-r from-brand-600 to-brand-700 text-white'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className={`text-xl font-bold ${isSubscriptionCancelled ? 'text-red-800' : 'text-white'}`}>
                   {getPlanDisplayName(subscription?.plan_type || 'free')}
@@ -308,12 +295,9 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
                       {isLoading ? 'Processing...' : 'Reactivate'}
                     </button>
                   ) : (
-                    <button
-                      onClick={() => setShowUpgradeModal(true)}
-                      className="bg-white text-brand-600 hover:bg-gray-50 px-4 py-2 rounded-lg"
-                    >
-                      Change Plan
-                    </button>
+                    <a href="#employer-plans" className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 py-2 font-medium text-brand-700 hover:bg-gray-50">
+                      Change plan
+                    </a>
                   )}
                 </div>
               )}
@@ -364,20 +348,16 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
             <div className="flex flex-wrap gap-3">
               <button
                 onClick={() => setActiveTab('billing')}
-                className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg"
+                className="min-h-11 rounded-lg bg-gray-700 px-4 py-2 text-white hover:bg-gray-800"
               >
                 View Billing History
               </button>
-              <button
-                onClick={() => setActiveTab('plans')}
-                className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg"
-              >
-                {subscription?.plan_type === 'free' ? 'Upgrade Plan' : 'Change Plan'}
-              </button>
+              <a href="#employer-plans" className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700">
+                {subscription?.plan_type === 'free' ? 'Upgrade plan' : 'Change plan'}
+              </a>
             </div>
           </div>
-        </div>
-      )}
+        </Tabs.Content>
 
       {/* Change Plans Tab - REMOVED */}
       {false && (
@@ -552,9 +532,7 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
         </div>
       )}
 
-      {/* Billing History Tab */}
-      {activeTab === 'billing' && (
-        <div className="space-y-6">
+      <Tabs.Content value="billing" className="space-y-6">
           {/* Subscription Management Section */}
           {subscription?.plan_type !== 'free' && isSubscriptionCancelled && (
             <div className="bg-gray-50 rounded-lg p-6">
@@ -577,24 +555,30 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
             </div>
           )}
 
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="text-lg font-semibold">Billing History</h4>
             <button
               onClick={loadBillingHistory}
-              disabled={isLoading}
-              className="bg-brand-500 hover:bg-brand-600 text-white px-4 py-2 rounded-lg disabled:opacity-50"
+              disabled={billingLoading}
+              className="min-h-11 rounded-lg bg-brand-600 px-4 py-2 text-white hover:bg-brand-700 disabled:opacity-70"
             >
-              {isLoading ? 'Loading...' : 'Refresh'}
+              {billingLoading ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
 
+          {billingError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{billingError}</p>}
+          {billingStatus && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{billingStatus}</p>}
           {billingHistory.length === 0 ? (
-            <div className="text-center py-8">
-              <FileText size={36} className="mx-auto mb-4 text-gray-400" />
-              <p className="text-gray-500">No billing history available</p>
-            </div>
+            billingLoading
+              ? <p role="status" className="py-4 text-sm text-gray-600">Loading invoices…</p>
+              : !billingError && (
+                <div className="py-6 text-center">
+                  <FileText aria-hidden="true" size={32} className="mx-auto mb-3 text-gray-500" />
+                  <p className="text-sm text-gray-600">No invoices yet.</p>
+                </div>
+              )
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto rounded-lg" role="region" aria-label="Invoices" tabIndex={0}>
               <table className="w-full border border-gray-200 rounded-lg">
                 <thead className="bg-gray-50">
                   <tr>
@@ -657,49 +641,37 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
             </div>
           )}
 
-          {/* MOVED: Cancel subscription link to bottom - small and subtle */}
           {subscription?.plan_type !== 'free' && !isSubscriptionCancelled && (
-            <div className="mt-8 pt-6 border-t border-gray-200 text-center">
-              <button
-                onClick={() => setShowCancelConfirm(true)}
-                disabled={isLoading}
-                className="text-xs text-gray-400 hover:text-gray-600 underline disabled:opacity-50 transition-colors"
-              >
+            <div className="border-t border-gray-200 pt-3">
+              <Dialog.Trigger disabled={isLoading} className="min-h-11 rounded-lg px-2 text-sm font-medium text-red-700 underline disabled:opacity-70">
                 Cancel subscription
-              </button>
+              </Dialog.Trigger>
             </div>
           )}
-        </div>
-      )}
+        </Tabs.Content>
+      </Tabs.Root>
 
-      {/* Cancel Confirmation Modal */}
-      {showCancelConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg max-w-md w-full p-6">
-            <h3 className="text-lg font-semibold mb-4">Cancel Subscription</h3>
-            <p className="text-gray-600 mb-6">
-              Are you sure you want to cancel your subscription? Your account will remain active until the end of your current billing period ({getNextBillingDate()}).
-            </p>
-            <div className="flex gap-4">
-              <button
-                onClick={() => setShowCancelConfirm(false)}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-              >
-                Keep Subscription
-              </button>
-              <button
-                onClick={handleCancelSubscription}
-                disabled={isLoading}
-                className="flex-1 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg disabled:opacity-50"
-              >
-                {isLoading ? 'Processing...' : 'Yes, Cancel'}
-              </button>
-            </div>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6">
+          <Dialog.Title className="text-lg">Cancel subscription</Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm text-gray-700">
+            Your subscription stays active until the end of your current billing period ({getNextBillingDate()}).
+          </Dialog.Description>
+          {cancelError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{cancelError}</p>}
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Dialog.Close disabled={isLoading} className="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-70">
+              Keep subscription
+            </Dialog.Close>
+            <button type="button" onClick={handleCancelSubscription} disabled={isLoading} className="min-h-11 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-70">
+              {isLoading ? 'Cancelling…' : 'Cancel subscription'}
+            </button>
           </div>
-        </div>
-      )}
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
+
 }
 
 export default SubscriptionManagement

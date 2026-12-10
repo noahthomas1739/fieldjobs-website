@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import DashboardDialog from './DashboardDialog'
 import SubscriptionManagement from '@/components/SubscriptionManagement'
 import { cleanJobDescriptionText } from '@/lib/formatJobDescription'
 import {
@@ -29,6 +30,37 @@ import {
   ArrowRight,
 } from 'lucide-react'
 
+const emptyJobForm = {
+  title: '',
+  company: '',
+  description: '',
+  requirements: '',
+  region: '',
+  hourlyRate: '',
+  duration: '',
+  startDate: '',
+  industry: '',
+  classification: '',
+  benefits: '',
+  contactEmail: '',
+  contactPhone: '',
+}
+
+function openApplicantResume(application: { id: number | string; resume_url: string }) {
+  const viewerUrl = /\.pdf(?:[?#]|$)/i.test(application.resume_url)
+    ? `/resume-viewer?applicationId=${encodeURIComponent(application.id)}`
+    : `/api/view-resume-secure?url=${encodeURIComponent(application.resume_url)}`
+  window.open(viewerUrl, '_blank', 'noopener,noreferrer')
+}
+
+function DashboardLoading() {
+  return (
+    <div role="status" className="grid min-h-[45vh] place-items-center bg-gray-50 px-4 py-12 text-center text-gray-700">
+      Loading your dashboard…
+    </div>
+  )
+}
+
 function EmployerDashboardContent() {
   const { user, loading } = useAuth()
   const router = useRouter()
@@ -44,11 +76,11 @@ function EmployerDashboardContent() {
   const [applications, setApplications] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>({})
   const [profile, setProfile] = useState<any>({})
-  const [subscription, setSubscription] = useState<any>({ 
-    tier: 'free', 
-    credits: 0, 
+  const [subscription, setSubscription] = useState<any>({
+    tier: 'free',
+    credits: 0,
     activeJobs: 0,
-    stripeSubscriptionId: null 
+    stripeSubscriptionId: null
   })
   
   // Free job feature states
@@ -96,21 +128,9 @@ function EmployerDashboardContent() {
   const [unlockedProfiles, setUnlockedProfiles] = useState(new Set())
   
   // Job form data
-  const [jobForm, setJobForm] = useState({
-    title: '',
-    company: '',
-    description: '',
-    requirements: '',
-    region: '',
-    hourlyRate: '',
-    duration: '',
-    startDate: '',
-    industry: '',
-    classification: '',
-    benefits: '',
-    contactEmail: '',
-    contactPhone: ''
-  })
+  const [jobForm, setJobForm] = useState(emptyJobForm)
+  const [savingJob, setSavingJob] = useState(false)
+  const [jobFormError, setJobFormError] = useState('')
 
   // Profile editing states
   const [isEditingProfile, setIsEditingProfile] = useState(false)
@@ -132,6 +152,7 @@ function EmployerDashboardContent() {
   // Application filtering states
   const [selectedJobFilter, setSelectedJobFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('') // Empty = show all statuses
+  const [updatingApplication, setUpdatingApplication] = useState(false)
 
   // Track notification state to prevent duplicates
   const [notificationShown, setNotificationShown] = useState(false)
@@ -176,10 +197,11 @@ function EmployerDashboardContent() {
   const submitFreeJob = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!user?.id) return
+    if (!user?.id || savingJob) return
     
+    setSavingJob(true)
+    setJobFormError('')
     try {
-      setIsLoading(true)
 
       const response = await fetch('/api/free-job/create', {
         method: 'POST',
@@ -197,19 +219,15 @@ function EmployerDashboardContent() {
         await loadJobs()
         setFreeJobEligible(false)
         setShowFreeJobForm(false)
-        setJobForm({
-          title: '', company: '', description: '', requirements: '', region: '',
-          hourlyRate: '', duration: '', startDate: '', industry: '', classification: '',
-          benefits: '', contactEmail: '', contactPhone: ''
-        })
+        setJobForm(emptyJobForm)
       } else {
-        alert('Error: ' + data.error)
+        setJobFormError(data.error || 'Could not post your job. Please try again.')
       }
     } catch (error) {
       console.error('Error creating free job:', error)
-      alert('Error creating free job')
+      setJobFormError('Could not post your job. Please try again.')
     } finally {
-      setIsLoading(false)
+      setSavingJob(false)
     }
   }
 
@@ -365,7 +383,7 @@ function EmployerDashboardContent() {
     if (hasActiveSubscription) {
       if (isUpgrade) {
         return (
-          <button 
+          <button
             onClick={() => handleUpgrade(priceId, plan)}
             className="w-full bg-brand-600 hover:bg-brand-700 text-white py-3 rounded-lg font-medium"
             disabled={isLoading}
@@ -375,7 +393,7 @@ function EmployerDashboardContent() {
         )
       } else if (isDowngrade) {
         return (
-          <button 
+          <button
             onClick={() => handleDowngrade(priceId, plan)}
             className="w-full bg-brand-600 hover:bg-brand-700 text-white py-3 rounded-lg font-medium"
             disabled={isLoading}
@@ -386,7 +404,7 @@ function EmployerDashboardContent() {
       }
     } else {
       return (
-        <button 
+        <button
           onClick={() => {
             setSelectedPlanForModal({plan, priceId})
             setShowAnnualSavingsModal(true)
@@ -447,7 +465,7 @@ function EmployerDashboardContent() {
             const portalResponse = await fetch('/api/stripe/manage-subscription', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ 
+              body: JSON.stringify({
                 action: 'get_billing_portal',
                 userId: user.id
               })
@@ -828,15 +846,17 @@ function EmployerDashboardContent() {
   }, [user?.id])
 
   useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search)
-    const showFreeJob = urlParams.get('free_job')
-    
-    if (showFreeJob === 'true' && freeJobEligible) {
+    const requestedFreeJob =
+      searchParams.get('action') === 'post-free-job' || searchParams.get('free_job') === 'true'
+
+    if (requestedFreeJob && freeJobEligible) {
       setShowFreeJobForm(true)
-      const newUrl = window.location.pathname
-      window.history.replaceState({}, document.title, newUrl)
+      const url = new URL(window.location.href)
+      url.searchParams.delete('action')
+      url.searchParams.delete('free_job')
+      window.history.replaceState(null, '', url)
     }
-  }, [freeJobEligible])
+  }, [freeJobEligible, searchParams])
 
   // FIXED: Main useEffect with better error handling and loading state management
   useEffect(() => {
@@ -849,7 +869,7 @@ function EmployerDashboardContent() {
     
     if (!user) {
       console.log('No user found, redirecting to login')
-      router.push('/auth/login')
+      router.replace('/auth/login')
       return
     }
     
@@ -905,7 +925,7 @@ function EmployerDashboardContent() {
   // Handle URL parameters for tab routing
   useEffect(() => {
     const tab = searchParams.get('tab')
-    if (tab && ['overview', 'jobs', 'applications', 'resume-search', 'analytics', 'billing'].includes(tab)) {
+    if (tab && ['overview', 'jobs', 'applications', 'resume-search', 'analytics', 'billing', 'profile'].includes(tab)) {
       setActiveTab(tab)
     }
   }, [searchParams])
@@ -981,7 +1001,7 @@ function EmployerDashboardContent() {
       const response = await fetch(`/api/jobs?userId=${user.id}`)
       const data = await response.json()
       
-      if (data.jobs) {  
+      if (data.jobs) {
         setJobs(data.jobs)
         console.log(`Loaded ${data.jobs.length} jobs`)
       } else {
@@ -1044,11 +1064,11 @@ function EmployerDashboardContent() {
         console.log('Loaded analytics data')
       } else {
         console.log('Analytics API returned:', data)
-      }  
+      }
     } catch (error) {
       console.error('Error loading analytics:', error)
     }
-  } 
+  }
 
   const loadProfile = async () => {
     if (!user) return
@@ -1089,10 +1109,10 @@ function EmployerDashboardContent() {
   const submitJob = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!user?.id) return
+    if (!user?.id || savingJob) return
     
     // Check if user has credits, active subscription, or single job purchases
-    if (subscription.tier === 'free' && subscription.credits === 0 && subscription.activeJobsLimit === 0) {
+    if (!editingJob && !canPostPaidJob) {
       // Redirect to billing page
       setActiveTab('billing')
       setShowJobForm(false)
@@ -1100,6 +1120,8 @@ function EmployerDashboardContent() {
       return
     }
     
+    setSavingJob(true)
+    setJobFormError('')
     try {
       const method = editingJob ? 'PUT' : 'POST'
       const url = editingJob ? '/api/jobs/edit' : '/api/jobs'
@@ -1141,16 +1163,19 @@ function EmployerDashboardContent() {
         alert(editingJob ? 'Job updated successfully!' : 'Job posted successfully!')
       } else {
         const error = await response.json()
-        alert('Error: ' + error.error)
+        setJobFormError(error.error || 'Could not save your job. Please try again.')
       }
     } catch (error) {
       console.error('Error submitting job:', error)
-      alert('Error submitting job')
+      setJobFormError('Could not save your job. Please try again.')
+    } finally {
+      setSavingJob(false)
     }
   }
 
   const updateApplicationStatus = async (applicationId: number, newStatus: string) => {
-    if (!user?.id) return
+    if (!user?.id || updatingApplication) return
+    setUpdatingApplication(true)
     
     console.log('Updating application status:', { applicationId, newStatus, userId: user.id })
     
@@ -1172,15 +1197,21 @@ function EmployerDashboardContent() {
       if (response.ok) {
         const result = await response.json()
         console.log('Update successful:', result)
+        setApplications(previous => previous.map(application =>
+          application.id === applicationId ? { ...application, status: newStatus } : application
+        ))
+        setSelectedApplication((previous: any) =>
+          previous?.id === applicationId ? { ...previous, status: newStatus } : previous
+        )
         
         // Send status update email
         try {
           await fetch('/api/send-status-update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
+            body: JSON.stringify({
               applicationId,
-              newStatus 
+              newStatus
             })
           })
           console.log('Status update email sent')
@@ -1198,6 +1229,8 @@ function EmployerDashboardContent() {
     } catch (error) {
       console.error('Network error updating application:', error)
       alert('Error updating application status')
+    } finally {
+      setUpdatingApplication(false)
     }
   }
 
@@ -1261,102 +1294,90 @@ function EmployerDashboardContent() {
     return new Date(expirationDate) < new Date()
   }
 
-  // FIXED: Only show loading if auth is loading AND no user yet, OR if dashboard is loading but we have a user
-  const shouldShowLoading = (loading && !user) || (user && isLoading)
-  
-  if (shouldShowLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="text-2xl mb-4">⏳</div>
-          <div>Loading your dashboard...</div>
-          <div className="text-sm text-gray-500 mt-2">
-            {loading && !user ? 'Authenticating...' : 'Loading dashboard data...'}
-          </div>
-          <div className="text-xs text-gray-400 mt-2">
-            Auth: {loading ? 'loading' : 'done'} | User: {user ? 'found' : 'none'} | Dashboard: {isLoading ? 'loading' : 'done'}
-          </div>
-        </div>
-      </div>
-    )
+  const canPostPaidJob =
+    subscription.tier !== 'free' || subscription.credits > 0 || subscription.activeJobsLimit > 0
+
+  const openPaidJobForm = () => {
+    if (!canPostPaidJob) {
+      setActiveTab('billing')
+      return
+    }
+
+    setShowJobForm(true)
   }
+
+  const closeJobForm = () => {
+    if (savingJob) return
+    setShowJobForm(false)
+    setEditingJob(null)
+    setJobForm(emptyJobForm)
+    setJobFormError('')
+  }
+
+  const closeFreeJobForm = () => {
+    if (savingJob) return
+    setShowFreeJobForm(false)
+    setJobFormError('')
+  }
+
+  const closeAnnualSavings = () => {
+    setShowAnnualSavingsModal(false)
+    setSelectedPlanForModal(null)
+  }
+
+  if (loading || !user || isLoading) return <DashboardLoading />
 
   return (
     <div className="min-h-screen bg-gray-50 p-4">
       <div className="max-w-6xl mx-auto">
         
         {/* Header */}
-        <div className="bg-white rounded-lg p-6 mb-6 shadow">
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">Employer Dashboard</h1>
-              <p className="text-gray-600">Welcome back! Manage your job postings and applications.</p>
-              {/* Debug info */}
-              <p className="text-xs text-brand-600 mt-1">
-                Current Plan: {subscription.tier} | Credits: {subscription.credits} | Jobs Limit: {subscription.activeJobsLimit}
+        <div className="bg-white rounded-lg p-4 sm:p-6 mb-4 sm:mb-6 shadow">
+          <div className="flex flex-col gap-4 mb-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Employer Dashboard</h1>
+              <p className="mt-1 text-gray-600">Manage your job postings and applications.</p>
+              <p className="mt-2 text-sm text-gray-600">
+                Current plan: <span className="font-medium capitalize text-gray-900">{subscription.tier}</span>
+                <span className="hidden sm:inline"> · {subscription.credits} posting credits</span>
               </p>
-              <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
-                <Mail size={14} className="text-muted" />
-                Contact: <a href="mailto:Employers@field-jobs.co" className="text-brand-600 hover:text-brand-800 underline">Employers@field-jobs.co</a>
+              <p className="mt-1 flex flex-wrap items-center gap-x-1 text-sm text-gray-600">
+                <Mail size={16} aria-hidden="true" className="shrink-0" />
+                <a href="mailto:Employers@field-jobs.co" className="break-all text-brand-700 underline">Employers@field-jobs.co</a>
               </p>
             </div>
-            <div className="flex gap-3">
-              {freeJobEligible && !checkingEligibility ? (
-                <>
-                  <button
-                    onClick={() => setShowFreeJobForm(true)}
-                    className="bg-gradient-to-r from-green-500 to-blue-500 hover:from-green-600 hover:to-blue-600 text-white px-6 py-2 rounded-lg font-medium flex items-center gap-2 shadow-lg"
-                  >
-                    <Gift size={16} />
-                    First Job Free
-                  </button>
-                  <button
-                    onClick={() => {
-                      // Check if user has credits, active subscription, or single job purchases
-                      if (subscription.tier === 'free' && subscription.credits === 0 && subscription.activeJobsLimit === 0) {
-                        // Redirect to billing page
-                        setActiveTab('billing')
-                        alert('You need to purchase a subscription or single job posting to post jobs. Redirecting to billing...')
-                        return
-                      }
-                      setShowJobForm(true)
-                    }}
-                    className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium"
-                  >
-                    Post Job
-                  </button>
-                </>
-              ) : (
+            <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+              {freeJobEligible && !checkingEligibility && (
                 <button
-                  onClick={() => {
-                    // Check if user has credits or active subscription
-                    if (subscription.tier === 'free' && subscription.credits === 0) {
-                      // Redirect to billing page
-                      setActiveTab('billing')
-                      alert('You need to purchase a subscription or single job posting to post jobs. Redirecting to billing...')
-                      return
-                    }
-                    setShowJobForm(true)
-                  }}
-                  className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium"
+                  type="button"
+                  onClick={() => setShowFreeJobForm(true)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-700 px-3 py-2 text-sm font-medium text-white hover:bg-brand-800 sm:px-4 sm:text-base"
                 >
-                  Post New Job
+                  <Gift size={16} aria-hidden="true" className="shrink-0" />
+                  Post Free Job
                 </button>
               )}
-              <Link href="/" className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg font-medium">
+              <button
+                type="button"
+                onClick={openPaidJobForm}
+                className="min-h-11 rounded-lg border border-brand-700 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 sm:px-4 sm:text-base"
+              >
+                {canPostPaidJob ? 'Post New Job' : 'View Posting Plans'}
+              </button>
+              <Link href="/" className="inline-flex min-h-11 items-center rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 sm:px-4 sm:text-base">
                 View Site
               </Link>
             </div>
           </div>
-          
+
           {/* Quick Stats */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            <div className="bg-gray-50 p-4 rounded-lg text-center">
-              <div className="text-2xl font-bold text-brand-500">{jobs.length}</div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
+            <div className="bg-gray-50 p-2.5 sm:p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-brand-700">{jobs.length}</div>
               <div className="text-sm text-gray-600">Active Jobs</div>
             </div>
-            <div className="bg-gray-50 p-4 rounded-lg text-center">
-              <div className="text-2xl font-bold text-tier3-500">
+            <div className="bg-gray-50 p-2.5 sm:p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-tier3-700">
                 {(subscription.tier === 'enterprise' || subscription.tier === 'unlimited')
                   ? '∞'
                   : `${Math.max(0, (subscription.activeJobsLimit || 0) - jobs.length)}`
@@ -1367,12 +1388,12 @@ function EmployerDashboardContent() {
                 <div className="text-xs text-gray-500 mt-1">Upgrade for more</div>
               )}
             </div>
-            <div className="bg-gray-50 p-4 rounded-lg text-center">
-              <div className="text-2xl font-bold text-green-500">{applications.length}</div>
+            <div className="bg-gray-50 p-2.5 sm:p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-green-700">{applications.length}</div>
               <div className="text-sm text-gray-600">Total Applications</div>
             </div>
-            <div className="bg-gray-50 p-4 rounded-lg text-center">
-              <div className="text-2xl font-bold text-tier2-500">
+            <div className="bg-gray-50 p-2.5 sm:p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-tier2-700">
                 {userCredits}
               </div>
               <div className="text-sm text-gray-600">Resume Search Credits</div>
@@ -1381,8 +1402,8 @@ function EmployerDashboardContent() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="bg-white rounded-lg p-4 mb-6 shadow">
-          <div className="flex flex-wrap gap-2">
+        <nav aria-label="Employer dashboard sections" className="bg-white rounded-lg p-3 sm:p-4 mb-4 sm:mb-6 shadow">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {[
               { id: 'overview', label: 'Overview', icon: BarChart3 },
               { id: 'jobs', label: 'Job Postings', icon: Briefcase },
@@ -1394,27 +1415,29 @@ function EmployerDashboardContent() {
             ].map(tab => (
               <button
                 key={tab.id}
+                type="button"
+                aria-pressed={activeTab === tab.id}
+                aria-controls="employer-section"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${
+                className={`min-h-11 rounded-lg px-2.5 py-2 text-left text-sm font-medium motion-safe:transition-colors flex items-center gap-1.5 sm:px-4 sm:text-base sm:gap-2 ${
                   activeTab === tab.id
                     ? 'bg-brand-600 text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
               >
-                <tab.icon size={16} />
+                <tab.icon size={16} aria-hidden="true" className="shrink-0" />
                 {tab.label}
-                {tab.badge && tab.badge > 0 && (
-                  <span className="ml-2 bg-red-500 text-white text-xs rounded-full px-2 py-1">
+                {Boolean(tab.badge) && (
+                  <span className="ml-auto bg-red-700 text-white text-xs rounded-full px-2 py-1">
                     {tab.badge}
                   </span>
                 )}
               </button>
             ))}
           </div>
-        </div>
+        </nav>
 
-        {/* Tab Content - I'll include all the existing tab content here unchanged */}
-        <div className="bg-white rounded-lg p-6 shadow">
+        <section id="employer-section" aria-label="Selected dashboard section" className="min-w-0 rounded-lg bg-white p-4 shadow sm:p-6">
           
           {/* Overview Tab */}
           {activeTab === 'overview' && (
@@ -1426,13 +1449,13 @@ function EmployerDashboardContent() {
                   <h3 className="text-lg font-semibold mb-3">Recent Job Postings</h3>
                   {jobs.slice(0, 3).map((job: any) => (
                     <div key={job.id} className="border border-gray-200 p-4 mb-2 rounded-lg">
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
+                      <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1 break-words">
                           <div className="font-semibold">{job.title}</div>
                           <div className="text-gray-600 text-sm">{job.company} • {job.region}</div>
                           <div className="text-gray-500 text-xs">Posted: {new Date(job.created_at).toLocaleDateString()}</div>
                         </div>
-                        <div className="flex gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {job.is_free_job && (
                             <span className="bg-green-100 text-green-800 text-xs px-2 py-1 rounded-full flex items-center gap-1"><Gift size={12} />FREE</span>
                           )}
@@ -1447,7 +1470,7 @@ function EmployerDashboardContent() {
                     </div>
                   ))}
                   {jobs.length === 0 && (
-                    <p className="text-gray-500 italic">No jobs posted yet. <button onClick={() => setShowJobForm(true)} className="text-brand-600">Post your first job</button>.</p>
+                    <p className="text-gray-500 italic">No jobs posted yet. <button onClick={freeJobEligible ? () => setShowFreeJobForm(true) : openPaidJobForm} className="text-brand-600">Post your first job</button>.</p>
                   )}
                 </div>
                 
@@ -1455,14 +1478,14 @@ function EmployerDashboardContent() {
                   <h3 className="text-lg font-semibold mb-3">Recent Applications</h3>
                   {applications.slice(0, 3).map((app: any) => (
                     <div key={app.id} className="border border-gray-200 p-4 mb-2 rounded-lg">
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
+                      <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1 break-words">
                           <div className="font-semibold">{app.first_name} {app.last_name}</div>
                           <div className="text-gray-600 text-sm">{app.jobs?.title}</div>
                           <div className="text-gray-500 text-xs">Applied: {new Date(app.created_at).toLocaleDateString()}</div>
                         </div>
                         <div className={`px-2 py-1 rounded-full text-xs font-medium ${
-                          app.status === 'submitted' ? 'bg-brand-100 text-brand-800' : 
+                          app.status === 'submitted' ? 'bg-brand-100 text-brand-800' :
                           app.status === 'shortlisted' ? 'bg-green-100 text-green-800' :
                           app.status === 'interviewed' ? 'bg-tier2-200 text-tier2-700' :
                           app.status === 'rejected' ? 'bg-red-100 text-red-800' :
@@ -1485,36 +1508,27 @@ function EmployerDashboardContent() {
                   {freeJobEligible && !checkingEligibility && (
                     <button
                       onClick={() => setShowFreeJobForm(true)}
-                      className="bg-gradient-to-r from-green-500 to-blue-500 hover:from-green-600 hover:to-blue-600 text-white px-4 py-2 rounded-lg flex items-center gap-2"
+                      className="min-h-11 bg-brand-700 hover:bg-brand-800 text-white px-4 py-2 rounded-lg flex items-center gap-2"
                     >
                       <Gift size={16} />
                       Post Free Job
                     </button>
                   )}
                   <button
-                    onClick={() => {
-                      // Check if user has credits, active subscription, or single job purchases
-                      if (subscription.tier === 'free' && subscription.credits === 0 && subscription.activeJobsLimit === 0) {
-                        // Redirect to billing page
-                        setActiveTab('billing')
-                        alert('You need to purchase a subscription or single job posting to post jobs. Redirecting to billing...')
-                        return
-                      }
-                      setShowJobForm(true)
-                    }}
-                    className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg"
+                    onClick={openPaidJobForm}
+                    className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg"
                   >
-                    Post New Job
+                    {canPostPaidJob ? 'Post New Job' : 'View Posting Plans'}
                   </button>
                   <button
                     onClick={() => setActiveTab('applications')}
-                    className="bg-brand-500 hover:bg-brand-600 text-white px-4 py-2 rounded-lg"
+                    className="min-h-11 bg-brand-700 hover:bg-brand-800 text-white px-4 py-2 rounded-lg"
                   >
                     Review Applications
                   </button>
                   <button
                     onClick={() => setActiveTab('analytics')}
-                    className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg"
+                    className="min-h-11 bg-green-700 hover:bg-green-800 text-white px-4 py-2 rounded-lg"
                   >
                     View Analytics
                   </button>
@@ -1526,22 +1540,13 @@ function EmployerDashboardContent() {
           {/* Jobs Tab */}
           {activeTab === 'jobs' && (
             <div>
-              <div className="flex justify-between items-center mb-6">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-bold">Job Postings ({jobs.length})</h2>
                 <button
-                  onClick={() => {
-                    // Check if user has credits or active subscription
-                    if (subscription.tier === 'free' && subscription.credits === 0) {
-                      // Redirect to billing page
-                      setActiveTab('billing')
-                      alert('You need to purchase a subscription or single job posting to post jobs. Redirecting to billing...')
-                      return
-                    }
-                    setShowJobForm(true)
-                  }}
-                  className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg"
+                  onClick={openPaidJobForm}
+                  className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg"
                 >
-                  Post New Job
+                  {canPostPaidJob ? 'Post New Job' : 'View Posting Plans'}
                 </button>
               </div>
 
@@ -1551,21 +1556,21 @@ function EmployerDashboardContent() {
                   <h3 className="text-lg font-semibold mb-2">No jobs posted yet</h3>
                   <p className="text-gray-600 mb-4">Start by posting your first job to attract candidates</p>
                   <button
-                    onClick={() => setShowJobForm(true)}
+                    onClick={freeJobEligible ? () => setShowFreeJobForm(true) : openPaidJobForm}
                     className="bg-brand-600 hover:bg-brand-700 text-white px-6 py-3 rounded-lg"
                   >
-                    Post Your First Job
+                    {freeJobEligible ? 'Post Free Job' : canPostPaidJob ? 'Post New Job' : 'View Posting Plans'}
                   </button>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {jobs.map((job: any) => (
                     <div key={job.id} className="border border-gray-200 rounded-lg p-4">
-                      <div className="flex justify-between items-start mb-2">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
+                      <div className="mb-3 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1 break-words">
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
                             <h3 className="text-lg font-semibold">{job.title}</h3>
-                            <div className="flex gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                               {job.is_free_job && (
                                 <span className="bg-green-100 text-green-800 text-xs px-2 py-1 rounded-full flex items-center gap-1"><Gift size={12} />FREE</span>
                               )}
@@ -1581,24 +1586,24 @@ function EmployerDashboardContent() {
                           <p className="text-gray-500 text-sm">Posted: {formatDate(job.created_at)}</p>
                           <p className="text-gray-700 mt-2 line-clamp-2">{cleanJobDescriptionText(job.description)}</p>
                         </div>
-                        <div className="flex gap-2 ml-4">
+                        <div className="flex flex-wrap items-center gap-2 md:ml-2">
                           <button
                             onClick={() => editJob(job)}
-                            className="bg-brand-500 hover:bg-brand-600 text-white px-3 py-1 rounded text-sm"
+                            className="bg-brand-700 hover:bg-brand-800 text-white min-h-11 px-3 py-1 rounded text-sm"
                           >
                             Edit
                           </button>
                           <button
                             onClick={() => deleteJob(job.id)}
-                            className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm"
+                            className="bg-red-700 hover:bg-red-800 text-white min-h-11 px-3 py-1 rounded text-sm"
                           >
                             Delete
                           </button>
                         </div>
                       </div>
                       
-                      <div className="flex justify-between items-center pt-3 border-t border-gray-100">
-                        <div className="flex gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-gray-100 pt-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {(job.is_featured || job.isFeatured) && !isFeatureExpired(job.featured_until || job.featuredUntil) ? (
                             <span className="text-accent-700 text-sm flex items-center gap-1 opacity-60">
                               <Star size={14} fill="currentColor" />
@@ -1607,7 +1612,7 @@ function EmployerDashboardContent() {
                           ) : (
                           <button
                             onClick={() => openFeaturePurchase(job, 'featured')}
-                            className="text-accent-600 hover:text-accent-700 text-sm flex items-center gap-1"
+                            className="min-h-11 text-accent-700 hover:underline text-sm flex items-center gap-1"
                           >
                             <Star size={14} />
                             Feature Job
@@ -1621,7 +1626,7 @@ function EmployerDashboardContent() {
                           ) : (
                           <button
                             onClick={() => openFeaturePurchase(job, 'urgent')}
-                            className="text-accent-600 hover:text-accent-700 text-sm flex items-center gap-1"
+                            className="min-h-11 text-accent-700 hover:underline text-sm flex items-center gap-1"
                           >
                             <Zap size={14} />
                             Mark Urgent
@@ -1642,12 +1647,13 @@ function EmployerDashboardContent() {
           {/* Applications Tab */}
           {activeTab === 'applications' && (
             <div>
-              <div className="flex justify-between items-center mb-6">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-bold">Applications ({applications.length})</h2>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => setAutoRefresh(!autoRefresh)}
-                    className={`px-3 py-1 rounded text-sm ${autoRefresh ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-700'}`}
+                    aria-pressed={autoRefresh}
+                    className={`min-h-11 px-3 py-1 rounded text-sm ${autoRefresh ? 'bg-green-700 text-white' : 'bg-gray-200 text-gray-700'}`}
                   >
                     Auto-refresh {autoRefresh ? 'ON' : 'OFF'}
                   </button>
@@ -1657,11 +1663,12 @@ function EmployerDashboardContent() {
               <div className="bg-gray-50 p-4 rounded-lg mb-6">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Filter by Job</label>
+                    <label htmlFor="employer-filter-by-job" className="block text-sm font-medium mb-1">Filter by Job</label>
                     <select
+                      id="employer-filter-by-job"
                       value={selectedJobFilter}
                       onChange={(e) => setSelectedJobFilter(e.target.value)}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                     >
                       <option value="">All Jobs</option>
                       {jobs.map((job: any) => (
@@ -1672,11 +1679,12 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Filter by Status</label>
+                    <label htmlFor="employer-filter-by-status" className="block text-sm font-medium mb-1">Filter by Status</label>
                     <select
+                      id="employer-filter-by-status"
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value)}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                     >
                       <option value="">All Statuses</option>
                       <option value="submitted">Submitted</option>
@@ -1689,7 +1697,7 @@ function EmployerDashboardContent() {
                 
                 {/* Filter Status and Clear Button */}
                 {(selectedJobFilter || statusFilter) && (
-                  <div className="flex justify-between items-center mt-4 pt-4 border-t border-gray-200">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4">
                     <div className="text-sm text-gray-600">
                       Showing {filteredApplications.length} of {applications.length} applications
                     </div>
@@ -1699,7 +1707,7 @@ function EmployerDashboardContent() {
                         setStatusFilter('')
                         console.log('Filters reset to show all applications')
                       }}
-                      className="text-sm bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded"
+                      className="min-h-11 text-sm bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded"
                     >
                       Clear Filters
                     </button>
@@ -1710,16 +1718,22 @@ function EmployerDashboardContent() {
               {filteredApplications.length === 0 ? (
                 <div className="text-center py-12">
                   <Mail size={40} className="mx-auto mb-4 text-muted" />
-                  <h3 className="text-lg font-semibold mb-2">No applications yet</h3>
-                  <p className="text-gray-600">Applications will appear here when candidates apply to your jobs</p>
+                  <h3 className="text-lg font-semibold mb-2">
+                    {selectedJobFilter || statusFilter ? 'No applications match these filters' : 'No applications yet'}
+                  </h3>
+                  <p className="text-gray-600">
+                    {selectedJobFilter || statusFilter
+                      ? 'Change or clear the filters to see more applications.'
+                      : 'Applications will appear here when candidates apply to your jobs.'}
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {filteredApplications.map((app: any) => (
                     <div key={app.id} className="border border-gray-200 rounded-lg p-4">
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1 break-words">
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
                             <h3 className="text-lg font-semibold">{app.first_name} {app.last_name}</h3>
                             <div className={`px-2 py-1 rounded-full text-xs font-medium ${
                               app.status === 'submitted' ? 'bg-brand-100 text-brand-800' :
@@ -1737,21 +1751,17 @@ function EmployerDashboardContent() {
                           </p>
                           <p className="text-gray-500 text-sm">Applied: {formatDate(app.applied_at)}</p>
                         </div>
-                        <div className="flex gap-2 ml-4">
+                        <div className="flex flex-wrap items-center gap-2 md:ml-2">
                           <button
                             onClick={() => openApplicationModal(app)}
-                            className="bg-brand-500 hover:bg-brand-600 text-white px-3 py-1 rounded text-sm"
+                            className="bg-brand-700 hover:bg-brand-800 text-white min-h-11 px-3 py-1 rounded text-sm"
                           >
                             View Details
                           </button>
                           {app.resume_url && (
                           <button
-                            onClick={() => {
-                              // Open resume in Google Docs Viewer (read-only, no download)
-                              const viewerUrl = `/api/view-resume-secure?url=${encodeURIComponent(app.resume_url)}`
-                              window.open(viewerUrl, '_blank', 'noopener,noreferrer')
-                            }}
-                            className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-sm inline-flex items-center gap-1 text-center"
+                            onClick={() => openApplicantResume(app)}
+                            className="bg-green-700 hover:bg-green-800 text-white min-h-11 px-3 py-1 rounded text-sm inline-flex items-center gap-1 text-center"
                           >
                             <FileText size={14} />
                             View Resume
@@ -1759,8 +1769,10 @@ function EmployerDashboardContent() {
                           )}
                           <select
                             value={app.status || 'submitted'}
+                            disabled={updatingApplication}
                             onChange={(e) => updateApplicationStatus(app.id, e.target.value)}
-                            className="px-2 py-1 border border-gray-300 rounded text-sm"
+                            aria-label={"Application status for " + app.first_name + " " + app.last_name}
+                            className="min-h-11 max-w-full px-2 py-1 border border-gray-400 rounded text-sm"
                           >
                             <option value="submitted">Submitted</option>
                             <option value="shortlisted">Shortlisted</option>
@@ -1779,15 +1791,15 @@ function EmployerDashboardContent() {
           {/* Resume Search Tab */}
           {activeTab === 'resume-search' && (
             <div>
-              <div className="flex justify-between items-center mb-6">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-bold">Resume Search</h2>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <div className="text-sm text-gray-600">
                   Credits: {userCredits} • Each contact unlock uses 1 credit
                   </div>
                   <button
                     onClick={() => setActiveTab('billing')}
-                    className="bg-brand-600 hover:bg-brand-700 text-white px-3 py-1 rounded text-sm font-medium"
+                    className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-3 py-1 rounded text-sm font-medium"
                   >
                     Buy Credits
                   </button>
@@ -1796,7 +1808,7 @@ function EmployerDashboardContent() {
 
               {/* Resume Search Credits Purchase Section */}
               {userCredits < 5 && (
-                <div className="bg-brand-50 border border-brand-200 rounded-lg p-6 mb-6">
+                <div className="bg-brand-50 border border-brand-200 rounded-lg p-3 sm:p-6 mb-6">
                   <div className="flex items-center gap-3 mb-4">
                     <CreditCard size={28} className="text-brand-700" />
                     <div>
@@ -1806,7 +1818,7 @@ function EmployerDashboardContent() {
                   </div>
                   
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white border border-brand-200 rounded-lg p-4 text-center">
+                    <div className="min-w-0 bg-white border border-brand-200 rounded-lg p-4 text-center">
                       <div className="text-lg font-bold text-brand-700 mb-1">10 Credits</div>
                       <div className="text-2xl font-bold mb-2">$39</div>
                       <div className="text-sm text-gray-600 mb-3">$3.90 per credit</div>
@@ -1833,7 +1845,7 @@ function EmployerDashboardContent() {
                       </button>
                     </div>
                     
-                    <div className="bg-white border border-brand-200 rounded-lg p-4 text-center">
+                    <div className="min-w-0 bg-white border border-brand-200 rounded-lg p-4 text-center">
                       <div className="text-lg font-bold text-brand-700 mb-1">50 Credits</div>
                       <div className="text-2xl font-bold mb-2">$129</div>
                       <div className="text-sm text-gray-600 mb-3">$2.58 per credit</div>
@@ -1848,35 +1860,38 @@ function EmployerDashboardContent() {
                 </div>
               )}
 
-              <div className="bg-gray-50 p-6 rounded-lg mb-6">
+              <div className="bg-gray-50 p-3 sm:p-6 rounded-lg mb-6">
                 <h3 className="text-lg font-semibold mb-4">Search Filters</h3>
                 <div className="grid md:grid-cols-3 gap-4 mb-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Keywords</label>
+                    <label htmlFor="employer-keywords" className="block text-sm font-medium mb-1">Keywords</label>
                     <input
+                      id="employer-keywords"
                       type="text"
                       value={searchFilters.keywords}
                       onChange={(e) => setSearchFilters(prev => ({ ...prev, keywords: e.target.value }))}
                       placeholder="Skills, job titles, etc."
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Location</label>
+                    <label htmlFor="employer-location" className="block text-sm font-medium mb-1">Location</label>
                     <input
+                      id="employer-location"
                       type="text"
                       value={searchFilters.location}
                       onChange={(e) => setSearchFilters(prev => ({ ...prev, location: e.target.value }))}
                       placeholder="City, state, remote"
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Experience Level</label>
+                    <label htmlFor="employer-experience-level" className="block text-sm font-medium mb-1">Experience Level</label>
                     <select
+                      id="employer-experience-level"
                       value={searchFilters.classification}
                       onChange={(e) => setSearchFilters(prev => ({ ...prev, classification: e.target.value }))}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                     >
                       <option value="">Select Experience Level</option>
                       <option value="0-5">0-5 years</option>
@@ -1887,11 +1902,11 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                 </div>
-                <div className="flex gap-4">
+                <div className="flex flex-wrap gap-2 sm:gap-4">
                   <button
                     onClick={searchResumes}
                     disabled={searchLoading}
-                    className="bg-brand-600 hover:bg-brand-700 text-white px-6 py-2 rounded-lg disabled:opacity-50"
+                    className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg disabled:opacity-50"
                   >
                     {searchLoading ? 'Searching...' : 'Search Resumes'}
                   </button>
@@ -1901,7 +1916,7 @@ function EmployerDashboardContent() {
                       minExperience: '', maxExperience: '', industries: '', clearance: '',
                       availableBy: '', minRate: '', maxRate: ''
                     })}
-                    className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg"
+                    className="min-h-11 bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg"
                   >
                     Clear Filters
                   </button>
@@ -1920,11 +1935,11 @@ function EmployerDashboardContent() {
                     <h3 className="text-lg font-semibold mb-3">Search Results ({searchResults.length})</h3>
                     {searchResults.map((profile: any) => (
                       <div key={profile.id} className="border border-gray-200 rounded-lg p-4">
-                        <div className="flex justify-between items-start">
-                          <div className="flex-1">
+                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                          <div className="min-w-0 flex-1 break-words">
                             <h3 className="text-lg font-semibold mb-1">
-                              {unlockedProfiles.has(profile.id) ? 
-                                `${profile.first_name} ${profile.last_name}` : 
+                              {unlockedProfiles.has(profile.id) ?
+                                `${profile.first_name} ${profile.last_name}` :
                                 `${profile.first_name} ${profile.last_name?.[0]}***`
                               }
                             </h3>
@@ -1944,7 +1959,7 @@ function EmployerDashboardContent() {
                               </div>
                             )}
                           </div>
-                          <div className="ml-4">
+                          <div className="md:ml-4">
                             {!unlockedProfiles.has(profile.id) ? (
                               <button
                                 onClick={() => unlockProfile(profile.id)}
@@ -1971,7 +1986,7 @@ function EmployerDashboardContent() {
             <div>
               <h2 className="text-xl font-bold mb-6">Analytics & Insights</h2>
               
-              <div className="grid md:grid-cols-4 gap-4 mb-8">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4 mb-8">
                 <div className="bg-brand-50 p-4 rounded-lg">
                   <div className="text-2xl font-bold text-brand-600">{analytics.totalViews || 0}</div>
                   <div className="text-sm text-gray-600">Total Job Views</div>
@@ -1983,9 +1998,9 @@ function EmployerDashboardContent() {
                 <div className="bg-tier2-50 p-4 rounded-lg">
                   <div className="text-2xl font-bold text-tier2-600">
                     {applications.length > 0 && analytics.totalViews > 0
-                      ? Math.round((applications.length / analytics.totalViews) * 100)
-                      : applications.length > 0 ? 'N/A' : 0
-                    }%
+                      ? `${Math.round((applications.length / analytics.totalViews) * 100)}%`
+                      : applications.length > 0 ? 'N/A' : '0%'
+                    }
                   </div>
                   <div className="text-sm text-gray-600">Application Rate</div>
                 </div>
@@ -2005,7 +2020,7 @@ function EmployerDashboardContent() {
                       const jobApplications = applications.filter((app: any) => app.job_id === job.id)
                       return (
                         <div key={job.id} className="border border-gray-200 rounded-lg p-4">
-                          <div className="flex justify-between items-center">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <h4 className="font-semibold">{job.title}</h4>
                               <p className="text-gray-600 text-sm">{job.company}</p>
@@ -2026,7 +2041,7 @@ function EmployerDashboardContent() {
                 <h3 className="text-lg font-semibold mb-4">Recent Activity</h3>
                 <div className="space-y-2">
                   {applications.slice(0, 5).map((app: any) => (
-                    <div key={app.id} className="flex justify-between items-center py-2 border-b border-gray-100">
+                    <div key={app.id} className="flex flex-wrap items-center justify-between gap-2 break-words border-b border-gray-100 py-2">
                       <div>
                         <span className="font-medium">{app.first_name} {app.last_name}</span>
                         <span className="text-gray-600"> applied to </span>
@@ -2049,7 +2064,7 @@ function EmployerDashboardContent() {
           {activeTab === 'billing' && (
             <div className="space-y-8">
               {/* Subscription Management Section */}
-              <SubscriptionManagement 
+              <SubscriptionManagement
                 user={user}
                 subscription={{
                   plan_type: subscription.tier,
@@ -2065,7 +2080,7 @@ function EmployerDashboardContent() {
 
               {/* Subscription Plans Section */}
                   <div>
-                <h2 className="text-xl font-bold mb-6">Plans & Pricing</h2>
+                <h2 id="employer-plans" tabIndex={-1} className="text-xl font-bold mb-6 scroll-mt-24">Plans & Pricing</h2>
 
               <div className="grid md:grid-cols-3 gap-6 mb-8">
                 <div className="border border-brand-200 rounded-lg p-6 bg-brand-50 flex flex-col">
@@ -2079,7 +2094,7 @@ function EmployerDashboardContent() {
                     <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-green-600" />60-day duration</li>
                     <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-green-600" />Full applicant access</li>
                   </ul>
-                  <button 
+                  <button
                     onClick={handleSingleJobPurchase}
                     disabled={isLoading}
                     className="w-full bg-brand-600 hover:bg-brand-700 text-white py-3 rounded-lg font-medium disabled:opacity-50 mt-auto"
@@ -2090,7 +2105,7 @@ function EmployerDashboardContent() {
 
                 <div className="border border-tier2-300 rounded-lg p-6 bg-tier2-50 relative flex flex-col">
                   <div className="absolute -top-3 left-1/2 transform -translate-x-1/2">
-                    <span className="bg-tier2-500 text-white px-3 py-1 rounded-full text-xs font-medium">
+                    <span className="whitespace-nowrap bg-tier2-700 text-white px-3 py-1 rounded-full text-xs font-medium">
                       BEST VALUE
                     </span>
                   </div>
@@ -2098,7 +2113,7 @@ function EmployerDashboardContent() {
                     <h3 className="text-xl font-semibold">Enterprise</h3>
                     <div className="text-3xl font-bold text-tier2-600 my-2">$208</div>
                     <div className="text-gray-600 text-xs">per month</div>
-                    <div className="text-green-600 text-xs font-semibold mt-1">Save $250/yr — $2,246/yr with annual billing</div>
+                    <div className="text-green-700 text-sm font-semibold mt-1">Save $250/yr — $2,246/yr with annual billing</div>
                   </div>
                   <ul className="space-y-2 mb-6 text-sm flex-grow">
                     <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-green-600" />20 job postings</li>
@@ -2115,7 +2130,7 @@ function EmployerDashboardContent() {
                     <h3 className="text-xl font-semibold">Unlimited</h3>
                     <div className="text-3xl font-bold text-tier3-600 my-2">$329</div>
                     <div className="text-gray-600 text-xs">per month</div>
-                    <div className="text-green-600 text-xs font-semibold mt-1">Save $395/yr — $3,553/yr with annual billing</div>
+                    <div className="text-green-700 text-sm font-semibold mt-1">Save $395/yr — $3,553/yr with annual billing</div>
                   </div>
                   <ul className="space-y-2 mb-6 text-sm flex-grow">
                     <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-green-600" />Unlimited job postings</li>
@@ -2179,7 +2194,7 @@ function EmployerDashboardContent() {
                     <div className="text-2xl font-bold text-brand-600 mb-2">$29</div>
                     <p className="text-gray-600 text-sm mb-4">Top of search results with bright highlight badge</p>
                     <p className="text-xs text-gray-500 mb-3">Apply to individual jobs in the Job Postings tab</p>
-                    <button 
+                    <button
                       onClick={() => setActiveTab('jobs')}
                       className="w-full bg-accent-600 hover:bg-accent-700 text-white py-2 rounded flex items-center justify-center gap-2"
                     >
@@ -2193,7 +2208,7 @@ function EmployerDashboardContent() {
                     <div className="text-2xl font-bold text-brand-600 mb-2">$19</div>
                     <p className="text-gray-600 text-sm mb-4">Bright "URGENT" badge for immediate attention</p>
                     <p className="text-xs text-gray-500 mb-3">Apply to individual jobs in the Job Postings tab</p>
-                    <button 
+                    <button
                       onClick={() => setActiveTab('jobs')}
                       className="w-full bg-accent-600 hover:bg-accent-700 text-white py-2 rounded flex items-center justify-center gap-2"
                     >
@@ -2209,7 +2224,7 @@ function EmployerDashboardContent() {
           {/* Profile Tab */}
           {activeTab === 'profile' && (
             <div className="space-y-6">
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-2xl font-bold">Profile Settings</h2>
                 {!isEditingProfile ? (
                   <button
@@ -2232,7 +2247,7 @@ function EmployerDashboardContent() {
                     Edit Profile
                   </button>
                 ) : (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => setIsEditingProfile(false)}
                       className="bg-gray-300 hover:bg-gray-400 text-gray-700 px-4 py-2 rounded-lg"
@@ -2287,22 +2302,24 @@ function EmployerDashboardContent() {
                   <div className="space-y-4">
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium mb-1">Company Name *</label>
+                        <label htmlFor="employer-company-name" className="block text-sm font-medium mb-1">Company Name *</label>
                         <input
+                          id="employer-company-name"
                           type="text"
                           value={profileForm.company}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, company: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                           required
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium mb-1">Phone</label>
+                        <label htmlFor="employer-phone" className="block text-sm font-medium mb-1">Phone</label>
                         <input
+                          id="employer-phone"
                           type="tel"
                           value={profileForm.phone}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, phone: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                           placeholder="(555) 123-4567"
                         />
                       </div>
@@ -2310,64 +2327,70 @@ function EmployerDashboardContent() {
 
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium mb-1">Email</label>
+                        <label htmlFor="employer-email" className="block text-sm font-medium mb-1">Email</label>
                         <input
+                          id="employer-email"
                           type="email"
                           value={profileForm.email}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, email: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium mb-1">Website</label>
+                        <label htmlFor="employer-website" className="block text-sm font-medium mb-1">Website</label>
                         <input
+                          id="employer-website"
                           type="url"
                           value={profileForm.website}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, website: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                           placeholder="https://www.example.com"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium mb-1">Address</label>
+                      <label htmlFor="employer-address" className="block text-sm font-medium mb-1">Address</label>
                       <input
+                        id="employer-address"
                         type="text"
                         value={profileForm.address}
                         onChange={(e) => setProfileForm(prev => ({ ...prev, address: e.target.value }))}
-                        className="w-full p-2 border border-gray-300 rounded"
+                        className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                         placeholder="123 Main St"
                       />
                     </div>
 
                     <div className="grid md:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-sm font-medium mb-1">City</label>
+                        <label htmlFor="employer-city" className="block text-sm font-medium mb-1">City</label>
                         <input
+                          id="employer-city"
                           type="text"
                           value={profileForm.city}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, city: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium mb-1">State</label>
+                        <label htmlFor="employer-state" className="block text-sm font-medium mb-1">State</label>
                         <input
+                          id="employer-state"
                           type="text"
                           value={profileForm.state}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, state: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                           placeholder="TX"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium mb-1">Zip Code</label>
+                        <label htmlFor="employer-zip-code" className="block text-sm font-medium mb-1">Zip Code</label>
                         <input
+                          id="employer-zip-code"
                           type="text"
                           value={profileForm.zipCode}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, zipCode: e.target.value }))}
-                          className="w-full p-2 border border-gray-300 rounded"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
                           placeholder="12345"
                         />
                       </div>
@@ -2441,85 +2464,83 @@ function EmployerDashboardContent() {
             </div>
           )}
 
-        </div>
+        </section>
 
         {/* Job Form Modal */}
         {showJobForm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white text-gray-900 rounded-lg p-6 w-full max-w-2xl max-h-screen overflow-y-auto">
-              <div className="flex justify-between items-center mb-4">
+          <DashboardDialog label={editingJob ? 'Edit Job' : 'Post New Job'} size="large" onDismiss={closeJobForm}>
+            <div className="min-w-0">
+              <div className="mb-4 flex items-start justify-between gap-2">
                 <h2 className="text-xl font-bold">
                   {editingJob ? 'Edit Job' : 'Post New Job'}
                 </h2>
                 <button
-                  onClick={() => {
-                    setShowJobForm(false)
-                    setEditingJob(null)
-                    setJobForm({
-                      title: '', company: '', description: '', requirements: '', region: '',
-                      hourlyRate: '', duration: '', startDate: '', industry: '', classification: '',
-                      benefits: '', contactEmail: '', contactPhone: ''
-                    })
-                  }}
-                  className="text-gray-500 hover:text-gray-700"
+                  onClick={closeJobForm}
+                  aria-label="Close dialog"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
                 >
-                  <X size={20} />
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
-              
+
               <form onSubmit={submitJob} className="space-y-4">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Job Title *</label>
+                    <label htmlFor="paid-job-job-title" className="block text-sm font-medium mb-1">Job Title *</label>
                     <input
+                      id="paid-job-job-title"
                       type="text"
                       value={jobForm.title}
                       onChange={(e) => setJobForm(prev => ({ ...prev, title: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Company *</label>
+                    <label htmlFor="paid-job-company" className="block text-sm font-medium mb-1">Company *</label>
                     <input
+                      id="paid-job-company"
                       type="text"
                       value={jobForm.company}
                       onChange={(e) => setJobForm(prev => ({ ...prev, company: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Description *</label>
+                  <label htmlFor="paid-job-description" className="block text-sm font-medium mb-1">Description *</label>
                   <textarea
+                    id="paid-job-description"
                     value={jobForm.description}
                     onChange={(e) => setJobForm(prev => ({ ...prev, description: e.target.value }))}
                     required
                     rows={4}
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Requirements</label>
+                  <label htmlFor="paid-job-requirements" className="block text-sm font-medium mb-1">Requirements</label>
                   <textarea
+                    id="paid-job-requirements"
                     value={jobForm.requirements}
                     onChange={(e) => setJobForm(prev => ({ ...prev, requirements: e.target.value }))}
                     rows={3}
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Region *</label>
+                    <label htmlFor="paid-job-region" className="block text-sm font-medium mb-1">Region *</label>
                     <select
+                      id="paid-job-region"
                       value={jobForm.region}
                       onChange={(e) => setJobForm(prev => ({ ...prev, region: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Region</option>
                       <option value="northeast">Northeast US</option>
@@ -2534,26 +2555,28 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Hourly Rate *</label>
+                    <label htmlFor="paid-job-hourly-rate" className="block text-sm font-medium mb-1">Hourly Rate *</label>
                     <input
+                      id="paid-job-hourly-rate"
                       type="text"
                       value={jobForm.hourlyRate}
                       onChange={(e) => setJobForm(prev => ({ ...prev, hourlyRate: e.target.value }))}
                       placeholder="$50-75/hr"
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Duration *</label>
+                    <label htmlFor="paid-job-duration" className="block text-sm font-medium mb-1">Duration *</label>
                     <select
+                      id="paid-job-duration"
                       value={jobForm.duration}
                       onChange={(e) => setJobForm(prev => ({ ...prev, duration: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Duration</option>
                       <option value="0-6 months">0-6 months</option>
@@ -2563,24 +2586,26 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Start Date</label>
+                    <label htmlFor="paid-job-start-date" className="block text-sm font-medium mb-1">Start Date</label>
                     <input
+                      id="paid-job-start-date"
                       type="date"
                       value={jobForm.startDate}
                       onChange={(e) => setJobForm(prev => ({ ...prev, startDate: e.target.value }))}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Industry *</label>
+                    <label htmlFor="paid-job-industry" className="block text-sm font-medium mb-1">Industry *</label>
                     <select
+                      id="paid-job-industry"
                       value={jobForm.industry}
                       onChange={(e) => setJobForm(prev => ({ ...prev, industry: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Industry</option>
                       <option value="nuclear">Nuclear Power</option>
@@ -2600,11 +2625,12 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Experience Level *</label>
+                    <label htmlFor="paid-job-experience-level" className="block text-sm font-medium mb-1">Experience Level *</label>
                     <select
+                      id="paid-job-experience-level"
                       value={jobForm.classification}
                       onChange={(e) => setJobForm(prev => ({ ...prev, classification: e.target.value }))}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                       required
                     >
                 <option value="">Select Experience Level</option>
@@ -2616,124 +2642,126 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Benefits</label>
+                  <label htmlFor="paid-job-benefits" className="block text-sm font-medium mb-1">Benefits</label>
                   <textarea
+                    id="paid-job-benefits"
                     value={jobForm.benefits}
                     onChange={(e) => setJobForm(prev => ({ ...prev, benefits: e.target.value }))}
                     rows={2}
                     placeholder="Health insurance, 401k, paid time off, etc."
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
-                
-                <div className="flex justify-end gap-3">
+
+
+                {jobFormError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{jobFormError}</p>}
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowJobForm(false)
-                      setEditingJob(null)
-                      setJobForm({
-                        title: '', company: '', description: '', requirements: '', region: '',
-                        hourlyRate: '', duration: '', startDate: '', industry: '', classification: '',
-                        benefits: '', contactEmail: '', contactPhone: ''
-                      })
-                    }}
-                    className="px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50"
+                    disabled={savingJob}
+                    onClick={closeJobForm}
+                    className="min-h-11 px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-brand-600 text-white rounded hover:bg-brand-700"
+                    disabled={savingJob}
+                    className="min-h-11 px-4 py-2 bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
                   >
-                    {editingJob ? 'Update Job' : 'Post Job'}
+                    {savingJob ? 'Saving…' : editingJob ? 'Update Job' : 'Post Job'}
                   </button>
                 </div>
               </form>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
         {/* Free Job Form Modal */}
         {showFreeJobForm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white text-gray-900 rounded-lg p-6 w-full max-w-2xl max-h-screen overflow-y-auto">
-              <div className="flex justify-between items-center mb-4">
+          <DashboardDialog label="Post Your First Job Free" size="large" onDismiss={closeFreeJobForm}>
+            <div className="min-w-0">
+              <div className="mb-4 flex items-start justify-between gap-2">
                 <h2 className="text-xl font-bold text-green-600 flex items-center gap-2">
                   <Gift size={20} />
                   Post Your First Job Free
                 </h2>
                 <button
-                  onClick={() => setShowFreeJobForm(false)}
-                  className="text-gray-500 hover:text-gray-700"
+                  onClick={closeFreeJobForm}
+                  aria-label="Close dialog"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
                 >
-                  <X size={20} />
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
-              
+
               <div className="bg-green-50 p-4 rounded-lg mb-4 flex items-start gap-2">
                 <CheckCircle2 size={18} className="text-green-700 mt-0.5 shrink-0" />
                 <p className="text-green-800">
                   You're eligible for one free job posting. This is a limited-time offer for new employers.
                 </p>
               </div>
-              
+
               <form onSubmit={submitFreeJob} className="space-y-4">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Job Title *</label>
+                    <label htmlFor="free-job-job-title" className="block text-sm font-medium mb-1">Job Title *</label>
                     <input
+                      id="free-job-job-title"
                       type="text"
                       value={jobForm.title}
                       onChange={(e) => setJobForm(prev => ({ ...prev, title: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Company *</label>
+                    <label htmlFor="free-job-company" className="block text-sm font-medium mb-1">Company *</label>
                     <input
+                      id="free-job-company"
                       type="text"
                       value={jobForm.company}
                       onChange={(e) => setJobForm(prev => ({ ...prev, company: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Description *</label>
+                  <label htmlFor="free-job-description" className="block text-sm font-medium mb-1">Description *</label>
                   <textarea
+                    id="free-job-description"
                     value={jobForm.description}
                     onChange={(e) => setJobForm(prev => ({ ...prev, description: e.target.value }))}
                     required
                     rows={4}
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Requirements</label>
+                  <label htmlFor="free-job-requirements" className="block text-sm font-medium mb-1">Requirements</label>
                   <textarea
+                    id="free-job-requirements"
                     value={jobForm.requirements}
                     onChange={(e) => setJobForm(prev => ({ ...prev, requirements: e.target.value }))}
                     rows={3}
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Region *</label>
+                    <label htmlFor="free-job-region" className="block text-sm font-medium mb-1">Region *</label>
                     <select
+                      id="free-job-region"
                       value={jobForm.region}
                       onChange={(e) => setJobForm(prev => ({ ...prev, region: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Region</option>
                       <option value="northeast">Northeast US</option>
@@ -2748,26 +2776,28 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Hourly Rate *</label>
+                    <label htmlFor="free-job-hourly-rate" className="block text-sm font-medium mb-1">Hourly Rate *</label>
                     <input
+                      id="free-job-hourly-rate"
                       type="text"
                       value={jobForm.hourlyRate}
                       onChange={(e) => setJobForm(prev => ({ ...prev, hourlyRate: e.target.value }))}
                       placeholder="$50-75/hr"
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Duration *</label>
+                    <label htmlFor="free-job-duration" className="block text-sm font-medium mb-1">Duration *</label>
                     <select
+                      id="free-job-duration"
                       value={jobForm.duration}
                       onChange={(e) => setJobForm(prev => ({ ...prev, duration: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Duration</option>
                       <option value="0-6 months">0-6 months</option>
@@ -2777,24 +2807,26 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Start Date</label>
+                    <label htmlFor="free-job-start-date" className="block text-sm font-medium mb-1">Start Date</label>
                     <input
+                      id="free-job-start-date"
                       type="date"
                       value={jobForm.startDate}
                       onChange={(e) => setJobForm(prev => ({ ...prev, startDate: e.target.value }))}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     />
                   </div>
                 </div>
-                
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Industry *</label>
+                    <label htmlFor="free-job-industry" className="block text-sm font-medium mb-1">Industry *</label>
                     <select
+                      id="free-job-industry"
                       value={jobForm.industry}
                       onChange={(e) => setJobForm(prev => ({ ...prev, industry: e.target.value }))}
                       required
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                     >
                       <option value="">Select Industry</option>
                       <option value="nuclear">Nuclear Power</option>
@@ -2814,11 +2846,12 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Experience Level *</label>
+                    <label htmlFor="free-job-experience-level" className="block text-sm font-medium mb-1">Experience Level *</label>
                     <select
+                      id="free-job-experience-level"
                       value={jobForm.classification}
                       onChange={(e) => setJobForm(prev => ({ ...prev, classification: e.target.value }))}
-                      className="w-full p-2 border border-gray-300 rounded"
+                      className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                       required
                     >
                       <option value="">Select Experience Level</option>
@@ -2830,54 +2863,58 @@ function EmployerDashboardContent() {
                     </select>
                   </div>
                 </div>
-                
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Benefits</label>
+                  <label htmlFor="free-job-benefits" className="block text-sm font-medium mb-1">Benefits</label>
                   <textarea
+                    id="free-job-benefits"
                     value={jobForm.benefits}
                     onChange={(e) => setJobForm(prev => ({ ...prev, benefits: e.target.value }))}
                     rows={2}
                     placeholder="Health insurance, 401k, paid time off, etc."
-                    className="w-full p-2 border border-gray-300 rounded"
+                    className="min-h-11 w-full min-w-0 max-w-full rounded border border-gray-400 p-2"
                   />
                 </div>
-                
-                <div className="flex justify-end gap-3">
+
+                {jobFormError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{jobFormError}</p>}
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowFreeJobForm(false)}
-                    className="px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50"
+                    disabled={savingJob}
+                    onClick={closeFreeJobForm}
+                    className="min-h-11 px-4 py-2 text-gray-600 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={isLoading}
-                    className="px-6 py-2 bg-gradient-to-r from-green-500 to-blue-500 text-white rounded hover:from-green-600 hover:to-blue-600 disabled:opacity-50 inline-flex items-center gap-2"
+                    disabled={savingJob}
+                    className="min-h-11 px-4 py-2 bg-green-700 text-white rounded hover:bg-green-800 disabled:opacity-50 inline-flex items-center gap-2"
                   >
-                    {isLoading ? 'Posting...' : <><Gift size={16} />Post Free Job</>}
+                    {savingJob ? 'Posting…' : <><Gift size={16} aria-hidden="true" />Post Free Job</>}
                   </button>
                 </div>
               </form>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
         {/* Application Details Modal */}
         {showApplicationModal && selectedApplication && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-lg">
-              <div className="flex justify-between items-center mb-4">
+          <DashboardDialog label="Application Details" onDismiss={() => setShowApplicationModal(false)}>
+            <div className="min-w-0">
+              <div className="mb-4 flex items-start justify-between gap-2">
                 <h2 className="text-xl font-bold">Application Details</h2>
                 <button
                   onClick={() => setShowApplicationModal(false)}
-                  className="text-gray-500 hover:text-gray-700"
+                  aria-label="Close dialog"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
                 >
-                  <X size={20} />
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
-              
-              <div className="space-y-3">
+
+              <div className="break-words space-y-3">
                 <div>
                   <strong>Name:</strong> {selectedApplication.first_name} {selectedApplication.last_name}
                 </div>
@@ -2900,11 +2937,7 @@ function EmployerDashboardContent() {
                   <strong>Resume:</strong>{' '}
                   {selectedApplication.resume_url ? (
                     <button
-                      onClick={() => {
-                        // Open resume in Google Docs Viewer (read-only, no download)
-                        const viewerUrl = `/api/view-resume-secure?url=${encodeURIComponent(selectedApplication.resume_url)}`
-                        window.open(viewerUrl, '_blank', 'noopener,noreferrer')
-                      }}
+                      onClick={() => openApplicantResume(selectedApplication)}
                       className="text-brand-600 hover:text-brand-800 underline font-medium inline-flex items-center gap-1"
                     >
                       <FileText size={14} />
@@ -2915,14 +2948,13 @@ function EmployerDashboardContent() {
                   )}
                 </div>
                 <div>
-                  <strong>Status:</strong> 
+                  <label htmlFor="application-detail-status" className="font-semibold">Status:</label>
                   <select
+                    id="application-detail-status"
                     value={selectedApplication.status || 'submitted'}
-                    onChange={(e) => {
-                      updateApplicationStatus(selectedApplication.id, e.target.value)
-                      setSelectedApplication((prev: any) => ({ ...prev, status: e.target.value }))
-                    }}
-                    className="ml-2 px-2 py-1 border border-gray-300 rounded"
+                    disabled={updatingApplication}
+                    onChange={(e) => updateApplicationStatus(selectedApplication.id, e.target.value)}
+                    className="min-h-11 ml-2 px-2 py-1 border border-gray-400 rounded"
                   >
                     <option value="submitted">Submitted</option>
                     <option value="shortlisted">Shortlisted</option>
@@ -2931,7 +2963,7 @@ function EmployerDashboardContent() {
                   </select>
                 </div>
               </div>
-              
+
               <div className="flex justify-end mt-6">
                 <button
                   onClick={() => setShowApplicationModal(false)}
@@ -2941,37 +2973,38 @@ function EmployerDashboardContent() {
                 </button>
               </div>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
 
         {/* Feature Purchase Modal */}
         {showFeatureModal && selectedJobForFeature && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md">
-              <div className="flex justify-between items-center mb-4">
+          <DashboardDialog label={featureType === 'featured' ? 'Feature Job' : 'Mark as Urgent'} size="small" onDismiss={() => setShowFeatureModal(false)}>
+            <div className="min-w-0">
+              <div className="mb-4 flex items-start justify-between gap-2">
                 <h2 className="text-xl font-bold">
                   {featureType === 'featured' ? 'Feature Job' : 'Mark as Urgent'}
                 </h2>
                 <button
                   onClick={() => setShowFeatureModal(false)}
-                  className="text-gray-500 hover:text-gray-700"
+                  aria-label="Close dialog"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
                 >
-                  <X size={20} />
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
-              
+
               <div className="mb-4">
                 <h3 className="font-semibold mb-2">{selectedJobForFeature.title}</h3>
                 <p className="text-gray-600 text-sm">{selectedJobForFeature.company}</p>
               </div>
-              
+
               <div className="bg-accent-50 p-4 rounded-lg mb-4">
                 <h4 className="font-semibold mb-2 flex items-center gap-2">
                   {featureType === 'featured' ? <><Star size={16} />Featured Job Listing</> : <><Zap size={16} />Urgent Job Badge</>}
                 </h4>
                 <p className="text-sm text-gray-700 mb-2">
-                  {featureType === 'featured' 
+                  {featureType === 'featured'
                     ? 'Your job will appear at the top of search results and get highlighted styling for 30 days.'
                     : 'Your job will display an "URGENT" badge to attract immediate attention for 14 days.'
                   }
@@ -2980,7 +3013,7 @@ function EmployerDashboardContent() {
                   {featureType === 'featured' ? '$29' : '$19'}
                 </div>
               </div>
-              
+
               <div className="flex justify-end gap-3">
                 <button
                   onClick={() => setShowFeatureModal(false)}
@@ -2999,27 +3032,27 @@ function EmployerDashboardContent() {
                 </button>
               </div>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
         {/* Upgrade Prompt Modal */}
-        {showUpgradePrompt && currentPrompt && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md">
+        {showUpgradePrompt && currentPrompt && !showJobForm && !showFreeJobForm && !showApplicationModal && !showFeatureModal && !showAnnualSavingsModal && (
+          <DashboardDialog label="Upgrade your plan" size="small" onDismiss={() => void handlePromptAction('dismiss')}>
+            <div className="min-w-0">
               <div className="text-center mb-4">
                 <PartyPopper size={32} className="mx-auto mb-2 text-brand-600" />
                 <h2 className="text-xl font-bold">Great News</h2>
               </div>
-              
+
               <div className="mb-4">
                 {currentPrompt.prompt_type === 'first_application' && (
                   <p className="text-gray-700">
-                    Congratulations! You just received your first application on your free job posting. 
+                    Congratulations! You just received your first application on your free job posting.
                     Upgrade to a paid plan to unlock more job postings and advanced features.
                   </p>
                 )}
               </div>
-              
+
               <div className="flex justify-end gap-3">
                 <button
                   onClick={() => handlePromptAction('dismiss')}
@@ -3035,37 +3068,37 @@ function EmployerDashboardContent() {
                 </button>
               </div>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
         {/* Annual Savings Modal */}
         {showAnnualSavingsModal && selectedPlanForModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-8 w-full max-w-lg">
+          <DashboardDialog label="Annual billing options" onDismiss={closeAnnualSavings}>
+            <div className="min-w-0">
               <div className="text-center mb-6">
                 <PiggyBank size={44} className="mx-auto mb-3 text-green-600" />
                 <h2 className="text-2xl font-bold mb-2">Save with annual billing</h2>
                 <p className="text-gray-600">Get 10% off when you pay annually</p>
               </div>
-              
-              <div className="bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-200 rounded-lg p-6 mb-6">
+
+              <div className="bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-200 rounded-lg p-3 sm:p-6 mb-6">
                 {selectedPlanForModal.plan === 'enterprise' && (
                   <>
-                    <div className="flex justify-between items-center mb-4">
+                    <div className="mb-4 flex items-start justify-between gap-2">
                       <div>
                         <div className="text-sm text-gray-600">Monthly Plan</div>
-                        <div className="text-2xl font-bold text-gray-800">$208/month</div>
+                        <div className="text-lg sm:text-2xl font-bold text-gray-800">$208/month</div>
                         <div className="text-xs text-gray-500">$2,496/year total</div>
                       </div>
-                      <ArrowRight size={24} className="text-muted" />
+                      <ArrowRight size={16} aria-hidden="true" className="text-muted" />
                       <div>
                         <div className="text-sm text-green-600 font-semibold">Annual Plan</div>
-                        <div className="text-2xl font-bold text-green-600">$187/month</div>
+                        <div className="text-lg sm:text-2xl font-bold text-green-700">$187/month</div>
                         <div className="text-xs text-green-700">$2,246/year total</div>
                       </div>
                     </div>
                     <div className="text-center">
-                      <div className="inline-flex items-center gap-1 bg-green-600 text-white px-4 py-2 rounded-full font-bold">
+                      <div className="inline-flex items-center gap-1 bg-green-700 text-white px-4 py-2 rounded-full font-bold">
                         <DollarSign size={16} />
                         Save $250 per year
                       </div>
@@ -3074,21 +3107,21 @@ function EmployerDashboardContent() {
                 )}
                 {selectedPlanForModal.plan === 'unlimited' && (
                   <>
-                    <div className="flex justify-between items-center mb-4">
+                    <div className="mb-4 flex items-start justify-between gap-2">
                       <div>
                         <div className="text-sm text-gray-600">Monthly Plan</div>
-                        <div className="text-2xl font-bold text-gray-800">$329/month</div>
+                        <div className="text-lg sm:text-2xl font-bold text-gray-800">$329/month</div>
                         <div className="text-xs text-gray-500">$3,948/year total</div>
                       </div>
-                      <ArrowRight size={24} className="text-muted" />
+                      <ArrowRight size={16} aria-hidden="true" className="text-muted" />
                       <div>
                         <div className="text-sm text-green-600 font-semibold">Annual Plan</div>
-                        <div className="text-2xl font-bold text-green-600">$296/month</div>
+                        <div className="text-lg sm:text-2xl font-bold text-green-700">$296/month</div>
                         <div className="text-xs text-green-700">$3,553/year total</div>
                       </div>
                     </div>
                     <div className="text-center">
-                      <div className="inline-flex items-center gap-1 bg-green-600 text-white px-4 py-2 rounded-full font-bold">
+                      <div className="inline-flex items-center gap-1 bg-green-700 text-white px-4 py-2 rounded-full font-bold">
                         <DollarSign size={16} />
                         Save $395 per year
                       </div>
@@ -3103,7 +3136,7 @@ function EmployerDashboardContent() {
                     setShowAnnualSavingsModal(false)
                     handleSubscriptionPurchase(selectedPlanForModal.plan, 'yearly')
                   }}
-                  className="w-full bg-green-600 hover:bg-green-700 text-white py-4 rounded-lg font-bold text-lg shadow-lg flex items-center justify-center gap-2"
+                  className="w-full bg-green-600 hover:bg-green-800 text-white py-4 rounded-lg font-bold text-lg shadow-lg flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 size={20} />
                   Choose Annual Plan & Save
@@ -3118,17 +3151,14 @@ function EmployerDashboardContent() {
                   Continue with Monthly Plan
                 </button>
                 <button
-                  onClick={() => {
-                    setShowAnnualSavingsModal(false)
-                    setSelectedPlanForModal(null)
-                  }}
-                  className="w-full text-gray-500 hover:text-gray-700 py-2 text-sm"
+                  onClick={closeAnnualSavings}
+                  className="w-full min-h-11 text-gray-600 hover:text-gray-800 py-2 text-sm"
                 >
                   Cancel
                 </button>
               </div>
             </div>
-          </div>
+          </DashboardDialog>
         )}
 
       </div>
@@ -3138,7 +3168,7 @@ function EmployerDashboardContent() {
 
 export default function EmployerDashboard() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-screen">Loading...</div>}>
+    <Suspense fallback={<DashboardLoading />}>
       <EmployerDashboardContent />
     </Suspense>
   )

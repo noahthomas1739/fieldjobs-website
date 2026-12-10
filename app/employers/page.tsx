@@ -1,7 +1,7 @@
 'use client'
 import { useAuth } from '@/hooks/useAuth'
 import { useRouter } from 'next/navigation'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Gift,
   X,
@@ -10,12 +10,16 @@ import {
   Rocket,
   Check,
   Star,
-  DollarSign,
-  ArrowRight,
 } from 'lucide-react'
 
+const billingComparison = {
+  enterprise: { title: 'Enterprise', monthly: '$208', monthlyTotal: '$2,496', annual: '$187', annualTotal: '$2,246', savings: '$250' },
+  unlimited: { title: 'Unlimited', monthly: '$329', monthlyTotal: '$3,948', annual: '$296', annualTotal: '$3,553', savings: '$395' },
+}
+const singleJobPrice = '$199'
+
 export default function EmployersPage() {
-  const { user } = useAuth()
+  const { user, loading } = useAuth()
   const router = useRouter()
   const [showFreeJobBanner, setShowFreeJobBanner] = useState(true)
   const [freeJobEligible, setFreeJobEligible] = useState(false)
@@ -23,8 +27,14 @@ export default function EmployersPage() {
 
   // Annual savings modal state — lets the user pick monthly vs. annual billing
   // before we send them to Stripe for Enterprise / Unlimited subscriptions.
-  const [showAnnualSavingsModal, setShowAnnualSavingsModal] = useState(false)
   const [selectedPlanForModal, setSelectedPlanForModal] = useState<'enterprise' | 'unlimited' | null>(null)
+  const billingDialogRef = useRef<HTMLDialogElement>(null)
+  const comparison = selectedPlanForModal ? billingComparison[selectedPlanForModal] : null
+
+  useEffect(() => {
+    const dialog = billingDialogRef.current
+    if (selectedPlanForModal && dialog && !dialog.open) dialog.showModal()
+  }, [selectedPlanForModal])
 
   // Check free job eligibility when user logs in
   useEffect(() => {
@@ -86,6 +96,8 @@ export default function EmployersPage() {
     user?.user_metadata?.account_type === 'employer' ||
     user?.app_metadata?.account_type === 'employer' ||
     user?.user_metadata?.accountType === 'employer'
+
+  const canSignUpForFreeJob = !user || !isEmployerAccount()
 
   // Logged in but not an employer account - block the purchase, explain why,
   // and send them to create an employer account (returning here afterward).
@@ -317,7 +329,7 @@ export default function EmployersPage() {
   // (or post) a job to apply the add-on to - the same thing the "Manage
   // Featured/Urgent Jobs" buttons in the employer dashboard's billing tab
   // already do (see app/employer/page.tsx, setActiveTab('jobs')).
-  const handleAddonPurchase = (addonType: string) => {
+  const handleAddonPurchase = () => {
     // Check if user is signed in
     if (!user) {
       // Not logged in - these are typically first-time visitors from a cold
@@ -331,128 +343,75 @@ export default function EmployersPage() {
       return
     }
 
-    const addonNames: Record<string, string> = {
-      featured: 'Featured Listing',
-      urgent: 'Urgent Badge'
-    }
-    const addonName = addonNames[addonType]
-
-    if (!addonName) {
-      alert('Add-on not available. Please contact support.')
-      return
-    }
-
-    alert(`${addonName} is applied to a specific job posting. Choose (or post) a job from your dashboard, then use the "Feature" / "Mark Urgent" button on that job to purchase it.`)
     router.push('/employer?tab=jobs')
   }
 
+  const chooseBillingInterval = (interval: 'monthly' | 'yearly') => {
+    if (!selectedPlanForModal) return
+    billingDialogRef.current?.close()
+    void handleSubscriptionPurchase(selectedPlanForModal, interval)
+  }
+
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      {/* Thin Free Job Notification */}
-      {showFreeJobBanner && (
-        <div style={{ 
-          background: 'linear-gradient(135deg, #10b981 0%, #3b82f6 100%)', 
-          color: 'white', 
-          padding: '0.75rem 2rem', 
-          textAlign: 'center',
-          position: 'relative',
-          fontSize: '0.9rem',
-          fontWeight: '500',
-          marginBottom: '2rem',
-          borderRadius: '8px'
-        }}>
-          {!user ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Gift size={16} />
-              Employers: post your first job free for 90 days — no credit card required
-            </span>
-          ) : freeJobEligible ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Gift size={16} />
-              You&apos;re eligible — post your first job free for 90 days
-            </span>
-          ) : null}
-          
-          <button
-            onClick={handleFreeJobClick}
-            disabled={checkingEligibility}
-            style={{
-              background: 'rgba(255,255,255,0.2)',
-              color: 'white',
-              border: '1px solid rgba(255,255,255,0.3)',
-              padding: '0.25rem 0.75rem',
-              borderRadius: '4px',
-              fontSize: '0.8rem',
-              fontWeight: '600',
-              marginLeft: '1rem',
-              cursor: checkingEligibility ? 'not-allowed' : 'pointer',
-              opacity: checkingEligibility ? 0.7 : 1
-            }}
-          >
-            {checkingEligibility ? 'Checking...' : 
-             !user ? 'Sign Up Free' : 
-             freeJobEligible ? 'Get Started' : 'Go to Dashboard'}
+    <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8">
+      {showFreeJobBanner && !loading && !checkingEligibility && (canSignUpForFreeJob || freeJobEligible) && (
+        <aside aria-label="Free job posting" className="relative mb-6 flex flex-col items-start gap-3 rounded-lg bg-brand-900 py-3 pl-4 pr-14 text-white sm:flex-row sm:items-center sm:justify-center sm:gap-5">
+          <p className="flex items-start gap-2 text-sm font-medium">
+            <Gift size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
+            {canSignUpForFreeJob
+              ? 'Post your first job free for 90 days. No credit card required.'
+              : 'You’re eligible to post your first job free for 90 days.'}
+          </p>
+          <button type="button" onClick={handleFreeJobClick} className="min-h-11 shrink-0 rounded-md bg-white px-4 font-semibold text-brand-800 hover:bg-brand-50">
+            {canSignUpForFreeJob ? 'Sign Up Free' : 'Post Your Free Job'}
           </button>
-          
-          <button
-            onClick={() => setShowFreeJobBanner(false)}
-            style={{
-              position: 'absolute',
-              right: '1rem',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              background: 'none',
-              border: 'none',
-              color: 'white',
-              cursor: 'pointer',
-              opacity: 0.7,
-              display: 'flex',
-              alignItems: 'center'
-            }}
-          >
-            <X size={18} />
+          <button type="button" aria-label="Dismiss free job offer" onClick={() => setShowFreeJobBanner(false)} className="absolute right-1 top-1 inline-flex size-11 items-center justify-center rounded-md hover:bg-white/15 sm:top-1/2 sm:-translate-y-1/2">
+            <X size={20} aria-hidden="true" />
           </button>
-        </div>
+        </aside>
       )}
 
-      <div className="bg-gray-900 text-white py-16 rounded-lg mb-8 text-center">
-        <h1 className="text-4xl font-bold mb-4 text-white">Why Choose FieldJobs?</h1>
-        <p className="text-xl">The premier destination for technical industry hiring</p>
+      <div className="mb-8 rounded-lg bg-gray-900 px-4 py-8 text-center text-white sm:px-8 sm:py-12">
+        <h1 className="mb-3 text-3xl font-bold text-white sm:text-4xl">Why Choose FieldJobs?</h1>
+        <p className="text-lg text-gray-200 sm:text-xl">The premier destination for technical industry hiring</p>
+        <a href="#plans" className="mt-4 inline-flex min-h-11 items-center rounded-md bg-white px-4 font-semibold text-gray-900 hover:bg-gray-100">
+          Compare Plans
+        </a>
       </div>
 
       <div className="grid md:grid-cols-3 gap-8 mb-8">
         <div className="text-center">
-          <h3 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
-            <Target size={20} />
+          <h2 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
+            <Target aria-hidden="true" size={20} />
             Targeted Reach
-          </h3>
+          </h2>
           <p>Connect directly with qualified engineers, technicians, and technical professionals.</p>
         </div>
         <div className="text-center">
-          <h3 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
-            <Zap size={20} />
+          <h2 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
+            <Zap aria-hidden="true" size={20} />
             Fast Hiring
-          </h3>
+          </h2>
           <p>Post jobs and start receiving applications within hours from our active candidate base.</p>
         </div>
         <div className="text-center">
-          <h3 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
-            <Rocket size={20} />
+          <h2 className="text-xl font-bold text-brand-600 mb-3 flex items-center justify-center gap-2">
+            <Rocket aria-hidden="true" size={20} />
             Quick Results
-          </h3>
+          </h2>
           <p>Post jobs in minutes and start receiving applications immediately.</p>
         </div>
       </div>
 
       {/* Pricing Plans Section */}
-      <div className="mb-12">
+      <div id="plans" tabIndex={-1} className="mb-12 scroll-mt-24">
         <div className="text-center mb-8">
           <h2 className="text-3xl font-bold mb-4">Choose Your Plan</h2>
           <p className="text-xl text-gray-600">Flexible pricing to fit your hiring needs</p>
           {freeJobEligible && user && (
-            <div className="bg-green-100 text-green-800 p-3 rounded-lg mt-4 inline-flex items-center gap-2">
+            <div className="bg-green-100 text-green-800 p-3 rounded-lg mt-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
               <Gift size={16} />
-              You&apos;re eligible for a free job posting. <button onClick={handleFreeJobClick} className="underline font-semibold">Post it now</button>
+              You&apos;re eligible for a free job posting. <button onClick={handleFreeJobClick} className="min-h-11 underline font-semibold">Post it now</button>
             </div>
           )}
         </div>
@@ -461,7 +420,7 @@ export default function EmployersPage() {
           {/* Single Job Option */}
           <div className="border-2 border-border rounded-lg p-6 text-center flex flex-col bg-white shadow-sm">
             <h3 className="text-xl font-semibold mb-4">Single Job Post</h3>
-            <div className="text-3xl font-bold text-brand-600 mb-2">$199</div>
+            <div className="text-3xl font-bold text-brand-600 mb-2">{singleJobPrice}</div>
             <div className="text-gray-600 mb-4">one-time payment</div>
             <ul className="space-y-2 text-sm mb-6 text-left flex-grow">
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> 1 job posting</li>
@@ -481,7 +440,7 @@ export default function EmployersPage() {
           {/* Enterprise Plan */}
           <div className="border-2 border-tier2-500 rounded-lg p-6 bg-tier2-50 text-center flex flex-col relative shadow-sm">
             <div className="absolute -top-3 left-1/2 transform -translate-x-1/2">
-              <span className="bg-tier2-500 text-white px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1">
+              <span className="bg-tier2-700 text-white whitespace-nowrap px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1">
                 <Star size={12} fill="white" />
                 BEST VALUE
               </span>
@@ -489,7 +448,7 @@ export default function EmployersPage() {
             <h3 className="text-xl font-semibold mb-4">Enterprise</h3>
             <div className="text-3xl font-bold text-tier2-600 mb-2">$208</div>
             <div className="text-gray-600 text-sm mb-1">per month</div>
-            <div className="text-green-600 text-xs font-semibold mb-4">Save $250/yr — $2,246/yr with annual billing</div>
+            <div className="text-green-700 text-sm font-semibold mb-4">Save $250/yr — $2,246/yr with annual billing</div>
             <ul className="space-y-2 text-sm mb-6 text-left flex-grow">
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> 20 job postings</li>
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> 25 resume search credits</li>
@@ -497,10 +456,10 @@ export default function EmployersPage() {
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> Advanced analytics</li>
             </ul>
             <button 
-              onClick={() => {
-                setSelectedPlanForModal('enterprise')
-                setShowAnnualSavingsModal(true)
-              }}
+              type="button"
+              aria-haspopup="dialog"
+              aria-label="Choose Enterprise Plan"
+              onClick={() => setSelectedPlanForModal('enterprise')}
               className="w-full bg-tier2-600 hover:bg-tier2-700 text-white py-3 rounded-lg font-semibold"
             >
               Choose Plan
@@ -512,7 +471,7 @@ export default function EmployersPage() {
             <h3 className="text-xl font-semibold mb-4">Unlimited</h3>
             <div className="text-3xl font-bold text-tier3-600 mb-2">$329</div>
             <div className="text-gray-600 text-sm mb-1">per month</div>
-            <div className="text-green-600 text-xs font-semibold mb-4">Save $395/yr — $3,553/yr with annual billing</div>
+            <div className="text-green-700 text-sm font-semibold mb-4">Save $395/yr — $3,553/yr with annual billing</div>
             <ul className="space-y-2 text-sm mb-6 text-left flex-grow">
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> Unlimited job postings</li>
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> 100 resume search credits</li>
@@ -520,10 +479,10 @@ export default function EmployersPage() {
               <li className="flex items-center gap-2"><Check size={16} className="text-green-600 shrink-0" /> Advanced analytics</li>
             </ul>
             <button 
-              onClick={() => {
-                setSelectedPlanForModal('unlimited')
-                setShowAnnualSavingsModal(true)
-              }}
+              type="button"
+              aria-haspopup="dialog"
+              aria-label="Choose Unlimited Plan"
+              onClick={() => setSelectedPlanForModal('unlimited')}
               className="w-full bg-tier3-600 hover:bg-tier3-700 text-white py-3 rounded-lg font-semibold"
             >
               Choose Plan
@@ -532,7 +491,7 @@ export default function EmployersPage() {
         </div>
 
         {/* Add-On Features */}
-        <div className="bg-gray-50 p-8 rounded-lg mb-8">
+        <div className="bg-gray-50 p-4 sm:p-8 rounded-lg mb-8">
           <h3 className="text-2xl font-bold text-center mb-6">Premium Add-Ons</h3>
           <div className="grid md:grid-cols-3 gap-6">
             <div className="text-center p-6 bg-white rounded-lg border border-border shadow-sm">
@@ -542,7 +501,7 @@ export default function EmployersPage() {
                 <div>
                   <button 
                     onClick={() => handleCreditPurchase('small')}
-                    className="w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded mb-1"
+                    className="min-h-11 w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded mb-1"
                   >
                     $39 - Buy 10 Credits
                   </button>
@@ -550,7 +509,7 @@ export default function EmployersPage() {
                 <div>
                   <button 
                     onClick={() => handleCreditPurchase('medium')}
-                    className="w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded mb-1"
+                    className="min-h-11 w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded mb-1"
                   >
                     $79 - Buy 25 Credits
                   </button>
@@ -558,7 +517,7 @@ export default function EmployersPage() {
                 <div>
                   <button 
                     onClick={() => handleCreditPurchase('large')}
-                    className="w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
+                    className="min-h-11 w-full bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
                   >
                     $129 - Buy 50 Credits
                   </button>
@@ -570,12 +529,12 @@ export default function EmployersPage() {
               <h4 className="font-semibold mb-3">Featured Job</h4>
               <div className="text-lg font-bold text-brand-600 mb-2">+$29</div>
               <div className="text-sm text-gray-600 mb-4">per job posting</div>
-              <p className="text-xs text-gray-500 mb-4">Your job appears at the top of search results with a bright highlight badge</p>
+              <p className="text-sm text-gray-600 mb-4">Feature a job from your dashboard to highlight it at the top of search results.</p>
               <button 
-                onClick={() => handleAddonPurchase('featured')}
-                className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
+                onClick={handleAddonPurchase}
+                className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
               >
-                Feature Jobs
+                Choose Job to Feature
               </button>
               <p className="text-xs text-green-600 mt-2 font-medium flex items-center justify-center gap-1">
                 <Check size={14} />
@@ -586,12 +545,12 @@ export default function EmployersPage() {
               <h4 className="font-semibold mb-3">Urgent Badge</h4>
               <div className="text-lg font-bold text-brand-600 mb-2">+$19</div>
               <div className="text-sm text-gray-600 mb-4">per job posting</div>
-              <p className="text-xs text-gray-500 mb-4">Add a bright "URGENT" badge to get immediate attention from job seekers</p>
+              <p className="text-sm text-gray-600 mb-4">Mark a job as urgent from your dashboard to help it stand out to job seekers.</p>
               <button 
-                onClick={() => handleAddonPurchase('urgent')}
-                className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
+                onClick={handleAddonPurchase}
+                className="min-h-11 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded"
               >
-                Add Urgent
+                Choose Job to Mark Urgent
               </button>
               <p className="text-xs text-green-600 mt-2 font-medium flex items-center justify-center gap-1">
                 <Check size={14} />
@@ -602,16 +561,16 @@ export default function EmployersPage() {
         </div>
       </div>
 
-      <div className="text-center bg-gray-50 p-8 rounded-lg">
-        <h3 className="text-2xl font-bold mb-4">Ready to Find Your Next Great Hire?</h3>
+      <div className="text-center bg-gray-50 p-4 sm:p-8 rounded-lg">
+        <h2 className="text-2xl font-bold mb-4">Ready to Find Your Next Great Hire?</h2>
         <p className="mb-6">Join hundreds of technical companies using FieldJobs</p>
         <div className="flex justify-center gap-4">
-          {freeJobEligible && user ? (
+          {canSignUpForFreeJob || freeJobEligible ? (
             <button 
               onClick={handleFreeJobClick}
-              className="bg-gradient-to-r from-green-500 to-blue-500 hover:from-green-600 hover:to-blue-600 text-white px-8 py-3 rounded-lg text-lg font-semibold shadow-lg inline-flex items-center gap-2"
+              className="bg-gradient-to-r from-green-800 to-brand-700 hover:from-green-900 hover:to-brand-800 text-white px-8 py-3 rounded-lg text-lg font-semibold shadow-lg inline-flex items-center gap-2"
             >
-              <Gift size={18} />
+              <Gift size={18} aria-hidden="true" className="shrink-0" />
               Post Your First Job Free
             </button>
           ) : (
@@ -619,108 +578,65 @@ export default function EmployersPage() {
               onClick={handleSingleJobPurchase}
               className="bg-brand-600 hover:bg-brand-700 text-white px-8 py-3 rounded-lg text-lg font-semibold"
             >
-              Post Your First Job - $99
+              Buy a Single Job Post · {singleJobPrice}
             </button>
           )}
         </div>
       </div>
 
-      {/* Annual Savings Modal */}
-      {showAnnualSavingsModal && selectedPlanForModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-8 w-full max-w-lg">
-            <div className="text-center mb-6">
-              <DollarSign size={40} className="text-brand-600 mx-auto mb-3" />
-              <h2 className="text-2xl font-bold mb-2">Save with Annual Billing</h2>
-              <p className="text-gray-600">Get 10% off when you pay annually</p>
+      <dialog
+        ref={billingDialogRef}
+        onClose={() => setSelectedPlanForModal(null)}
+        aria-labelledby="billing-title"
+        aria-describedby="billing-description"
+        className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-lg bg-white p-4 text-gray-900 shadow-xl backdrop:bg-black/50 sm:p-6"
+      >
+        {comparison && (
+          <>
+            <div className="mb-4 flex items-start justify-between gap-2">
+              <div>
+                <h2 id="billing-title" className="text-2xl font-bold">{comparison.title} Billing</h2>
+                <p id="billing-description" className="mt-1 text-gray-600">Save 10% when you pay annually.</p>
+              </div>
+              <button type="button" aria-label="Close billing options" onClick={() => billingDialogRef.current?.close()} className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100">
+                <X size={20} aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-200 rounded-lg p-6 mb-6">
-              {selectedPlanForModal === 'enterprise' && (
-                <>
-                  <div className="flex justify-between items-center mb-4">
-                    <div>
-                      <div className="text-sm text-gray-600">Monthly Plan</div>
-                      <div className="text-2xl font-bold text-gray-800">$208/month</div>
-                      <div className="text-xs text-gray-500">$2,496/year total</div>
-                    </div>
-                    <ArrowRight size={24} className="text-gray-400" />
-                    <div>
-                      <div className="text-sm text-green-600 font-semibold">Annual Plan</div>
-                      <div className="text-2xl font-bold text-green-600">$187/month</div>
-                      <div className="text-xs text-green-700">$2,246/year total</div>
-                    </div>
-                  </div>
-                  <div className="text-center">
-                    <div className="inline-flex items-center gap-1 bg-green-600 text-white px-4 py-2 rounded-full font-bold">
-                      <DollarSign size={16} />
-                      Save $250 per year
-                    </div>
-                  </div>
-                </>
-              )}
-              {selectedPlanForModal === 'unlimited' && (
-                <>
-                  <div className="flex justify-between items-center mb-4">
-                    <div>
-                      <div className="text-sm text-gray-600">Monthly Plan</div>
-                      <div className="text-2xl font-bold text-gray-800">$329/month</div>
-                      <div className="text-xs text-gray-500">$3,948/year total</div>
-                    </div>
-                    <ArrowRight size={24} className="text-gray-400" />
-                    <div>
-                      <div className="text-sm text-green-600 font-semibold">Annual Plan</div>
-                      <div className="text-2xl font-bold text-green-600">$296/month</div>
-                      <div className="text-xs text-green-700">$3,553/year total</div>
-                    </div>
-                  </div>
-                  <div className="text-center">
-                    <div className="inline-flex items-center gap-1 bg-green-600 text-white px-4 py-2 rounded-full font-bold">
-                      <DollarSign size={16} />
-                      Save $395 per year
-                    </div>
-                  </div>
-                </>
-              )}
+            <div className="mb-5 grid grid-cols-2 gap-2 sm:gap-3">
+              <div className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:p-4">
+                <p className="text-sm font-semibold text-gray-700">Monthly plan</p>
+                <p className="mt-1 text-xl font-bold">{comparison.monthly}<span className="text-xs font-medium">/mo</span></p>
+                <p className="text-xs text-gray-600">{comparison.monthlyTotal} per year</p>
+              </div>
+              <div className="min-w-0 rounded-lg border border-green-200 bg-green-50 p-3 text-green-800 sm:p-4">
+                <p className="text-sm font-semibold">Annual plan</p>
+                <p className="mt-1 text-xl font-bold">{comparison.annual}<span className="text-xs font-medium">/mo</span></p>
+                <p className="text-xs">{comparison.annualTotal} billed yearly</p>
+                <p className="mt-2 text-sm font-semibold">Save {comparison.savings} per year</p>
+              </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="grid gap-2">
               <button
-                onClick={() => {
-                  const plan = selectedPlanForModal
-                  setShowAnnualSavingsModal(false)
-                  setSelectedPlanForModal(null)
-                  handleSubscriptionPurchase(plan, 'yearly')
-                }}
-                className="w-full bg-green-600 hover:bg-green-700 text-white py-4 rounded-lg font-bold text-lg shadow-sm inline-flex items-center justify-center gap-2"
+                type="button"
+                onClick={() => chooseBillingInterval('yearly')}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-3 font-semibold text-white hover:bg-green-800"
               >
-                <Check size={20} />
-                Choose Annual Plan &amp; Save
+                <Check size={20} aria-hidden="true" />
+                Choose Annual Plan
               </button>
               <button
-                onClick={() => {
-                  const plan = selectedPlanForModal
-                  setShowAnnualSavingsModal(false)
-                  setSelectedPlanForModal(null)
-                  handleSubscriptionPurchase(plan, 'monthly')
-                }}
-                className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 rounded-lg font-medium"
+                type="button"
+                onClick={() => chooseBillingInterval('monthly')}
+                className="min-h-11 rounded-lg bg-gray-100 px-4 py-2 font-medium text-gray-700 hover:bg-gray-200"
               >
-                Continue with Monthly Plan
-              </button>
-              <button
-                onClick={() => {
-                  setShowAnnualSavingsModal(false)
-                  setSelectedPlanForModal(null)
-                }}
-                className="w-full text-gray-500 hover:text-gray-700 py-2 text-sm"
-              >
-                Cancel
+                Choose Monthly Plan
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </dialog>
     </div>
   )
 }

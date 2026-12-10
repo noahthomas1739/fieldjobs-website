@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })
@@ -47,7 +47,7 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })
@@ -117,7 +117,7 @@ export async function POST(request) {
 
 export async function DELETE(request) {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ 
       cookies: () => cookieStore 
     })

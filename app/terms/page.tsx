@@ -1,25 +1,48 @@
 import { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
+import LegalContents from '@/app/LegalContents'
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: 'FieldJobs Terms of Service - Rules and guidelines for using our job board platform.',
 }
 
+const sections = [
+  ["acceptance-of-terms", "Acceptance of Terms"],
+  ["description-of-service", "Description of Service"],
+  ["user-accounts", "User Accounts"],
+  ["job-seeker-terms", "Job Seeker Terms"],
+  ["employer-terms", "Employer Terms"],
+  ["prohibited-conduct", "Prohibited Conduct"],
+  ["intellectual-property", "Intellectual Property"],
+  ["payments-and-subscriptions", "Payments and Subscriptions"],
+  ["disclaimer-of-warranties", "Disclaimer of Warranties"],
+  ["limitation-of-liability", "Limitation of Liability"],
+  ["indemnification", "Indemnification"],
+  ["termination", "Termination"],
+  ["governing-law", "Governing Law"],
+  ["dispute-resolution", "Dispute Resolution"],
+  ["severability", "Severability"],
+  ["entire-agreement", "Entire Agreement"],
+  ["contact-information", "Contact Information"],
+] as const
+
 export default function TermsOfService() {
   const lastUpdated = 'January 19, 2026'
   
   return (
-    <div className="min-h-screen bg-gray-50 py-12">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-lg shadow-lg p-8 md:p-12">
+    <div className="bg-gray-50 py-6 sm:py-12">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+        <article className="bg-white rounded-lg shadow-sm p-4 sm:p-8 md:p-10">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Terms of Service</h1>
           <p className="text-gray-500 mb-8">Last Updated: {lastUpdated}</p>
           
-          <div className="prose prose-gray max-w-none">
+          <LegalContents sections={sections} />
+
+          <div className="break-words">
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">1. Acceptance of Terms</h2>
+              <h2 id="acceptance-of-terms" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">1. Acceptance of Terms</h2>
               <p className="text-gray-700 mb-4">
                 Welcome to FieldJobs. By accessing or using our website at field-jobs.co (the "Service"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to these Terms, you may not use our Service.
               </p>
@@ -29,7 +52,7 @@ export default function TermsOfService() {
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">2. Description of Service</h2>
+              <h2 id="description-of-service" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">2. Description of Service</h2>
               <p className="text-gray-700 mb-4">
                 FieldJobs is an online job board platform that connects job seekers with employers in the energy, construction, nuclear, and industrial sectors. Our services include:
               </p>
@@ -44,7 +67,7 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">3. User Accounts</h2>
+              <h2 id="user-accounts" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">3. User Accounts</h2>
               
               <h3 className="text-lg font-medium text-gray-800 mb-2">3.1 Registration</h3>
               <p className="text-gray-700 mb-4">
@@ -64,7 +87,7 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">4. Job Seeker Terms</h2>
+              <h2 id="job-seeker-terms" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">4. Job Seeker Terms</h2>
               <p className="text-gray-700 mb-4">As a job seeker, you agree to:</p>
               <ul className="list-disc pl-6 text-gray-700 space-y-1">
                 <li>Provide truthful and accurate information in your profile and resume</li>
@@ -76,7 +99,7 @@ export default function TermsOfService() {
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">5. Employer Terms</h2>
+              <h2 id="employer-terms" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">5. Employer Terms</h2>
               <p className="text-gray-700 mb-4">As an employer, you agree to:</p>
               <ul className="list-disc pl-6 text-gray-700 space-y-1">
                 <li>Post only legitimate job opportunities at your organization</li>
@@ -91,7 +114,7 @@ export default function TermsOfService() {
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">6. Prohibited Conduct</h2>
+              <h2 id="prohibited-conduct" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">6. Prohibited Conduct</h2>
               <p className="text-gray-700 mb-4">You agree NOT to:</p>
               <ul className="list-disc pl-6 text-gray-700 space-y-1">
                 <li>Use the Service for any illegal purpose</li>
@@ -110,7 +133,7 @@ export default function TermsOfService() {
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">7. Intellectual Property</h2>
+              <h2 id="intellectual-property" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">7. Intellectual Property</h2>
               
               <h3 className="text-lg font-medium text-gray-800 mb-2">7.1 Our Content</h3>
               <p className="text-gray-700 mb-4">
@@ -124,12 +147,12 @@ export default function TermsOfService() {
 
               <h3 className="text-lg font-medium text-gray-800 mb-2">7.3 Copyright Complaints</h3>
               <p className="text-gray-700">
-                If you believe content on our Service infringes your copyright, contact us at <a href="mailto:legal@field-jobs.co" className="text-brand-600 hover:underline">legal@field-jobs.co</a> with details of the alleged infringement.
+                If you believe content on our Service infringes your copyright, contact us at <a href="mailto:legal@field-jobs.co" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">legal@field-jobs.co</a> with details of the alleged infringement.
               </p>
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">8. Payments and Subscriptions</h2>
+              <h2 id="payments-and-subscriptions" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">8. Payments and Subscriptions</h2>
               
               <h3 className="text-lg font-medium text-gray-800 mb-2">8.1 Pricing</h3>
               <p className="text-gray-700 mb-4">
@@ -153,7 +176,7 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">9. Disclaimer of Warranties</h2>
+              <h2 id="disclaimer-of-warranties" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">9. Disclaimer of Warranties</h2>
               <p className="text-gray-700 mb-4">
                 THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO:
               </p>
@@ -169,7 +192,7 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">10. Limitation of Liability</h2>
+              <h2 id="limitation-of-liability" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">10. Limitation of Liability</h2>
               <p className="text-gray-700 mb-4">
                 TO THE MAXIMUM EXTENT PERMITTED BY LAW, FIELDJOBS SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO:
               </p>
@@ -185,14 +208,14 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">11. Indemnification</h2>
+              <h2 id="indemnification" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">11. Indemnification</h2>
               <p className="text-gray-700">
                 You agree to indemnify and hold harmless FieldJobs, its officers, directors, employees, and agents from any claims, damages, losses, or expenses (including attorney fees) arising from your use of the Service, violation of these Terms, or infringement of any rights of another party.
               </p>
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">12. Termination</h2>
+              <h2 id="termination" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">12. Termination</h2>
               <p className="text-gray-700 mb-4">
                 We may terminate or suspend your account and access to the Service immediately, without prior notice, for any reason, including:
               </p>
@@ -207,14 +230,14 @@ export default function TermsOfService() {
             </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">13. Governing Law</h2>
+              <h2 id="governing-law" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">13. Governing Law</h2>
             <p className="text-gray-700">
                 These Terms shall be governed by and construed in accordance with the laws of the State of Texas, United States, without regard to conflict of law principles. Any disputes shall be resolved in the state or federal courts located in Texas.
             </p>
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">14. Dispute Resolution</h2>
+              <h2 id="dispute-resolution" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">14. Dispute Resolution</h2>
               <p className="text-gray-700 mb-4">
                 Before filing a claim, you agree to attempt to resolve disputes informally by contacting us. If informal resolution fails, any dispute shall be resolved through binding arbitration in accordance with the American Arbitration Association rules, except that you may bring claims in small claims court if eligible.
               </p>
@@ -224,39 +247,39 @@ export default function TermsOfService() {
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">15. Severability</h2>
+              <h2 id="severability" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">15. Severability</h2>
             <p className="text-gray-700">
                 If any provision of these Terms is found to be unenforceable, the remaining provisions shall remain in full force and effect.
             </p>
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">16. Entire Agreement</h2>
+              <h2 id="entire-agreement" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">16. Entire Agreement</h2>
             <p className="text-gray-700">
                 These Terms, together with our Privacy Policy, constitute the entire agreement between you and FieldJobs regarding use of the Service.
             </p>
           </section>
 
             <section className="mb-8">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">17. Contact Information</h2>
+              <h2 id="contact-information" tabIndex={-1} className="mb-4 scroll-mt-24 text-xl font-semibold text-gray-900">17. Contact Information</h2>
               <p className="text-gray-700 mb-4">
                 For questions about these Terms of Service, please contact us:
               </p>
               <div className="bg-gray-50 rounded-lg p-4">
                 <p className="text-gray-700"><strong>FieldJobs</strong></p>
-                <p className="text-gray-700">Email: <a href="mailto:legal@field-jobs.co" className="text-brand-600 hover:underline">legal@field-jobs.co</a></p>
-                <p className="text-gray-700">Website: <a href="https://field-jobs.co/contact" className="text-brand-600 hover:underline">field-jobs.co/contact</a></p>
+                <p className="text-gray-700">Email: <a href="mailto:legal@field-jobs.co" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">legal@field-jobs.co</a></p>
+                <p className="text-gray-700">Website: <Link href="/contact" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">field-jobs.co/contact</Link></p>
               </div>
             </section>
           </div>
 
           <div className="mt-8 pt-8 border-t border-gray-200">
-            <Link href="/" className="text-brand-600 hover:text-brand-700 font-medium inline-flex items-center gap-1.5">
+            <Link href="/" className="text-brand-600 hover:text-brand-700 font-medium inline-flex min-h-11 items-center gap-1.5">
               <ArrowLeft size={16} />
               Back to Home
             </Link>
           </div>
-        </div>
+        </article>
       </div>
     </div>
   )

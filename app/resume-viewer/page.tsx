@@ -1,162 +1,139 @@
 'use client'
 
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { useEffect, useState, Suspense } from 'react'
-import { AlertTriangle, FileText, Lock } from 'lucide-react'
+import { Suspense, useEffect, useState } from 'react'
+import { AlertTriangle, FileText, Loader2, Lock } from 'lucide-react'
 
-function ResumeViewerContent() {
-  const searchParams = useSearchParams()
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [pdfUrl, setPdfUrl] = useState('')
+const applicationsPath = '/employer?tab=applications'
+const primaryAction = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700'
+
+type Preview = { documentUrl: string } | { status: number }
+
+function ResumeViewerLoading() {
+  return (
+    <section className="grid min-h-[50svh] place-items-center bg-gray-50 px-4" role="status">
+      <div className="text-center">
+        <Loader2 aria-hidden="true" className="mx-auto mb-3 size-8 animate-spin text-brand-600" />
+        <p className="text-gray-600">Loading résumé…</p>
+      </div>
+    </section>
+  )
+}
+
+function ResumeViewerError({ status, onRetry }: { status?: number, onRetry: () => void }) {
+  const isExpiredSession = status === 401
+  const isForbidden = status === 403
+  const isUnavailable = status === 404 || !status
+  let description = 'Try loading the preview again, or return to your applications.'
+  if (isExpiredSession) description = 'Sign in to your employer account, then reopen the résumé from Applications.'
+  if (isForbidden) description = 'This résumé is available from the employer account that received the application.'
+  if (isUnavailable) description = 'Open the résumé again from the original application.'
+
+  return (
+    <section className="grid min-h-[50svh] place-items-center bg-gray-50 px-4 py-10">
+      <div className="w-full max-w-md rounded-xl border border-gray-200 bg-white p-5 text-center shadow-sm sm:p-8">
+        <AlertTriangle aria-hidden="true" className="mx-auto mb-3 size-8 text-amber-700" />
+        <h1 className="text-xl">Résumé preview unavailable</h1>
+        <p className="mt-2 text-sm text-gray-600" role="status">{description}</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          {isExpiredSession && <Link href={`/auth/login?redirect=${encodeURIComponent(applicationsPath)}`} className={primaryAction}>Sign in</Link>}
+          {!isUnavailable && !isExpiredSession && !isForbidden && <button type="button" onClick={onRetry} className={primaryAction}>Try again</button>}
+          <Link href={applicationsPath} className={isUnavailable || isForbidden ? primaryAction : 'inline-flex min-h-11 items-center px-2 font-medium text-brand-700 underline'}>
+            Back to applications
+          </Link>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function ResumeViewerContent({ endpoint }: { endpoint: string }) {
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const url = searchParams.get('url')
-    if (url) {
-      // Use our secure API to fetch the PDF
-      setPdfUrl(`/api/secure-resume?url=${encodeURIComponent(url)}`)
-      setLoading(false)
-    } else {
-      setError('No resume URL provided')
-      setLoading(false)
-    }
-  }, [searchParams])
+    if (!endpoint) return
+    const controller = new AbortController()
+    let objectUrl: string | undefined
 
-  // Prevent right-click
-  useEffect(() => {
-    const handleContextMenu = (e: MouseEvent) => {
-      e.preventDefault()
-      return false
-    }
-
-    // Prevent keyboard shortcuts
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Prevent Ctrl+S, Ctrl+P, Ctrl+Shift+S
-      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'p' || e.key === 'S')) {
-        e.preventDefault()
-        return false
+    async function loadPreview() {
+      try {
+        const response = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' })
+        if (!response.ok) {
+          setPreview({ status: response.status })
+          return
+        }
+        const document = await response.blob()
+        if (controller.signal.aborted) return
+        objectUrl = URL.createObjectURL(document)
+        setPreview({ documentUrl: objectUrl })
+      } catch {
+        if (!controller.signal.aborted) setPreview({ status: 500 })
       }
     }
 
-    document.addEventListener('contextmenu', handleContextMenu)
-    document.addEventListener('keydown', handleKeyDown)
-
+    void loadPreview()
     return () => {
-      document.removeEventListener('contextmenu', handleContextMenu)
-      document.removeEventListener('keydown', handleKeyDown)
+      controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [])
+  }, [attempt, endpoint])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading resume...</p>
-        </div>
-      </div>
-    )
+  function retry() {
+    setPreview(null)
+    setAttempt(previous => previous + 1)
   }
 
-  if (error) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="bg-white p-8 rounded-lg shadow-lg text-center">
-          <AlertTriangle size={36} className="text-red-500 mx-auto mb-4" />
-          <h1 className="text-xl font-bold text-gray-800 mb-2">Error</h1>
-          <p className="text-gray-600">{error}</p>
-        </div>
-      </div>
-    )
-  }
+  if (!endpoint) return <ResumeViewerError onRetry={retry} />
+  if (!preview) return <ResumeViewerLoading />
+  if ('status' in preview) return <ResumeViewerError status={preview.status} onRetry={retry} />
 
   return (
-    <div className="min-h-screen bg-gray-800 flex flex-col">
-      {/* Header */}
-      <div className="bg-gray-900 text-white p-4 flex justify-between items-center">
-        <div className="flex items-center gap-3">
-          <FileText size={24} />
-          <div>
-            <h1 className="font-semibold text-white">Resume Viewer</h1>
-            <p className="text-xs text-gray-400">Confidential - View Only</p>
+    <section className="bg-gray-50 px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-5xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <FileText aria-hidden="true" className="size-6 shrink-0 text-brand-600" />
+            <h1 className="text-xl">Résumé viewer</h1>
           </div>
+          <Link href={applicationsPath} className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            Back to applications
+          </Link>
+        </header>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-gray-200 bg-amber-50 px-4 py-2 sm:px-5">
+          <p className="flex items-center gap-2 text-sm text-amber-950">
+            <Lock aria-hidden="true" className="size-4 shrink-0" />
+            Confidential résumé for recruitment use only.
+          </p>
+          <a href={endpoint} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-brand-800 underline">
+            Open PDF in a new tab
+          </a>
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-xs text-yellow-400 bg-yellow-900/30 px-3 py-1 rounded inline-flex items-center gap-1">
-            <Lock size={12} />
-            Download Disabled
-          </span>
-          <button 
-            onClick={() => window.close()}
-            className="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-
-      {/* Warning Banner */}
-      <div className="bg-yellow-500 text-yellow-900 text-center py-2 text-sm font-medium flex items-center justify-center gap-1.5">
-        <AlertTriangle size={14} />
-        This document is confidential. Downloading, copying, or printing is prohibited.
-      </div>
-
-      {/* PDF Viewer */}
-      <div className="flex-1 relative">
         <iframe
-          src={pdfUrl}
-          className="w-full h-full absolute inset-0"
-          style={{ 
-            border: 'none',
-            userSelect: 'none',
-            WebkitUserSelect: 'none'
-          }}
-          title="Resume Viewer"
-        />
-        {/* Overlay to prevent easy interaction with PDF controls */}
-        <div 
-          className="absolute top-0 right-0 w-12 h-12 bg-gray-800"
-          style={{ pointerEvents: 'auto' }}
-          title="Download disabled"
+          src={`${preview.documentUrl}#toolbar=0`}
+          className="block h-[72svh] min-h-80 w-full border-0"
+          title="Candidate résumé PDF"
         />
       </div>
-
-      {/* Footer */}
-      <div className="bg-gray-900 text-gray-400 text-center py-2 text-xs">
-        FieldJobs Resume Viewer • Confidential Document
-      </div>
-
-      <style jsx global>{`
-        /* Hide print dialog */
-        @media print {
-          body * {
-            display: none !important;
-          }
-          body::after {
-            content: "Printing is disabled for confidential documents.";
-            display: block;
-            font-size: 24px;
-            text-align: center;
-            padding: 50px;
-          }
-        }
-      `}</style>
-    </div>
+    </section>
   )
+}
+
+function ResumeViewerRoute() {
+  const params = useSearchParams()
+  const applicationId = params.get('applicationId')
+  const resumeUrl = params.get('url')
+  let endpoint = ''
+  if (applicationId) endpoint = `/api/secure-resume?applicationId=${encodeURIComponent(applicationId)}`
+  else if (resumeUrl) endpoint = `/api/secure-resume?url=${encodeURIComponent(resumeUrl)}`
+  return <ResumeViewerContent key={endpoint} endpoint={endpoint} />
 }
 
 export default function ResumeViewerPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading...</p>
-        </div>
-      </div>
-    }>
-      <ResumeViewerContent />
+    <Suspense fallback={<ResumeViewerLoading />}>
+      <ResumeViewerRoute />
     </Suspense>
   )
 }
-

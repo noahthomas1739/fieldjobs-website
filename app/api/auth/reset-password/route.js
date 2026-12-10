@@ -1,6 +1,5 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
@@ -18,7 +17,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
     }
 
-    const supabase = createRouteHandlerClient({ cookies })
+    const supabase = await createSupabaseRouteClient()
 
     // Method 1: Token-based reset (new method)
     if (token && type === 'recovery') {

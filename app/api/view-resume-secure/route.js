@@ -1,5 +1,5 @@
 // app/api/view-resume-secure/route.js
-// Opens resumes in Google Docs Viewer (read-only, no download)
+// Opens résumés in Google Docs Viewer.
 
 import { NextResponse } from 'next/server'
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
@@ -7,7 +7,7 @@ import { cookies } from 'next/headers'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
 
     // Get current user
@@ -43,7 +43,7 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Resume URL is required' }, { status: 400 })
     }
 
-    // Redirect to Google Docs Viewer (read-only view)
+    // Open Word résumés in the existing document viewer.
     const encodedUrl = encodeURIComponent(resumeUrl)
     const viewerUrl = `https://docs.google.com/gview?url=${encodedUrl}&embedded=false`
 
