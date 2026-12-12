@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createSupabaseAdminClient } from '@/lib/supabase-server'
 import { Resend } from 'resend'
 
 const LINK_BASE = (process.env.OUTREACH_LINK_BASE || 'https://field-jobs.co').replace(
@@ -51,7 +51,7 @@ export async function GET(request) {
     return NextResponse.redirect(fallback, 302)
   }
 
-  const supabaseAdmin = createClient(url, key)
+  const supabaseAdmin = createSupabaseAdminClient()
 
   const { data: row, error } = await supabaseAdmin
     .from('email_log')

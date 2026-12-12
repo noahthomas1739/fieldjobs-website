@@ -5,7 +5,7 @@ import { Suspense, useState, useEffect, useRef } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
+import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import {
   LayoutDashboard,
   Heart,
@@ -53,7 +53,7 @@ function JobSeekerDashboard() {
   const tabParam = searchParams.get('tab')
   const activeTab = dashboardSections.find(tab => tab.key === tabParam)?.key ?? 'overview'
   const loginPath = `/auth/login?redirect=${encodeURIComponent(tabParam ? `${pathname}?tab=${activeTab}` : pathname)}`
-  const supabase = createClientComponentClient()
+  const supabase = createSupabaseBrowserClient()
   const resumeInputRef = useRef<HTMLInputElement>(null)
   const welcomeResumeInputRef = useRef<HTMLInputElement>(null)
   const alertTrigger = useRef<HTMLElement | null>(null)
@@ -141,8 +141,6 @@ function JobSeekerDashboard() {
       if (linkedinData && profile.id) {
         try {
           const data = JSON.parse(linkedinData)
-          console.log('Auto-filling profile with LinkedIn data:', data)
-          console.log('Current profile state:', profile)
           
           // Update profile state if fields are empty or have default values
           const shouldUpdate = 
@@ -153,7 +151,6 @@ function JobSeekerDashboard() {
             !profile.linkedin_url
 
           if (shouldUpdate) {
-            console.log('Updating profile with LinkedIn data...')
             setProfile((prev: any) => ({
               ...prev,
               first_name: (prev.first_name === 'Job' || !prev.first_name) ? data.firstName : prev.first_name,
@@ -189,8 +186,6 @@ function JobSeekerDashboard() {
       if (googleData && profile.id) {
         try {
           const data = JSON.parse(googleData)
-          console.log('Auto-filling profile with Google data:', data)
-          console.log('Current profile state:', profile)
           
           // Update profile state if fields are empty or have default values
           const shouldUpdate = 
@@ -200,7 +195,6 @@ function JobSeekerDashboard() {
             profile.last_name === 'Seeker'
 
           if (shouldUpdate) {
-            console.log('Updating profile with Google data...')
             const updatedProfile = {
               ...profile,
               first_name: (profile.first_name === 'Job' || !profile.first_name) ? data.firstName : profile.first_name,
@@ -237,8 +231,6 @@ function JobSeekerDashboard() {
         const isLinkedInUser = userData?.user?.app_metadata?.provider === 'linkedin_oidc'
         
         if (isLinkedInUser && (profile.first_name === 'Job' || profile.last_name === 'Seeker')) {
-          console.log('🔧 Detected LinkedIn user with incorrect profile data, fixing...')
-          
           const userMetadata = userData?.user?.user_metadata || {}
           const correctedProfile = {
             ...profile,
@@ -253,7 +245,6 @@ function JobSeekerDashboard() {
             setProfile(correctedProfile)
             // Use setTimeout to ensure state is updated before saving
             setTimeout(() => saveProfile(), 100)
-            console.log('✅ LinkedIn profile corrected automatically')
           }
         }
       } catch (error) {

@@ -16,7 +16,6 @@ interface ApplicationRejectedEmailProps {
   applicantName: string
   jobTitle: string
   company: string
-  appliedDate: string
   rejectionReason?: string
 }
 
@@ -24,7 +23,6 @@ export const ApplicationRejectedEmail = ({
   applicantName,
   jobTitle,
   company,
-  appliedDate,
   rejectionReason,
 }: ApplicationRejectedEmailProps) => (
   <Html>

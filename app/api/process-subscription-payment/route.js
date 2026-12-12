@@ -1,17 +1,10 @@
-// /app/api/process-subscription-payment/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import Stripe from 'stripe'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { billingStripe as stripe } from '@/lib/stripe-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { sessionId, planType, userId } = await request.json()
 
@@ -35,7 +28,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Missing user or plan information' }, { status: 400 })
     }
 
-    console.log(`🔄 Processing ${isUpgrade ? 'upgrade' : 'new subscription'} for user:`, userIdFromSession, 'to plan:', planFromSession)
+    const denied = await checkAccount(supabase, userIdFromSession)
+    if (denied) return denied
 
     // Get plan details
     const planDetails = {
@@ -52,7 +46,6 @@ export async function POST(request) {
     }
 
     // ALWAYS cancel all existing active subscriptions first (cleanup)
-    console.log('🧹 Cleaning up all existing active subscriptions...')
     
     const { data: existingSubscriptions } = await supabase
       .from('subscriptions')
@@ -61,8 +54,6 @@ export async function POST(request) {
       .eq('status', 'active')
 
     if (existingSubscriptions && existingSubscriptions.length > 0) {
-      console.log(`Found ${existingSubscriptions.length} existing active subscriptions to cancel`)
-      
       // Cancel in Stripe (if we haven't already)
       for (const sub of existingSubscriptions) {
         if (sub.stripe_subscription_id) {
@@ -70,10 +61,9 @@ export async function POST(request) {
             const stripeSubscription = await stripe.subscriptions.retrieve(sub.stripe_subscription_id)
             if (stripeSubscription.status === 'active') {
               await stripe.subscriptions.cancel(sub.stripe_subscription_id)
-              console.log('✅ Cancelled Stripe subscription:', sub.stripe_subscription_id)
             }
           } catch (error) {
-            console.log('ℹ️ Stripe subscription already cancelled or not found:', sub.stripe_subscription_id)
+            console.warn('ℹ️ Stripe subscription already cancelled or not found:', sub.stripe_subscription_id)
           }
         }
       }
@@ -87,8 +77,6 @@ export async function POST(request) {
         })
         .eq('user_id', userIdFromSession)
         .eq('status', 'active')
-
-      console.log('✅ Marked all existing subscriptions as cancelled')
     }
 
     // Create the new subscription record
@@ -117,17 +105,6 @@ export async function POST(request) {
       }, { status: 500 })
     }
 
-    console.log('✅ Created new subscription:', newSubscription)
-
-    // Verify we only have one active subscription now
-    const { data: finalCheck } = await supabase
-      .from('subscriptions')
-      .select('id, plan_type')
-      .eq('user_id', userIdFromSession)
-      .eq('status', 'active')
-
-    console.log(`✅ Final check: User now has ${finalCheck?.length || 0} active subscription(s)`)
-
     const actionType = isUpgrade ? 'changed to' : 'subscribed to'
     
     return NextResponse.json({ 
@@ -136,7 +113,6 @@ export async function POST(request) {
       plan: planFromSession,
       subscription: newSubscription
     })
-
   } catch (error) {
     console.error('❌ Error processing subscription payment:', error)
     return NextResponse.json({ 

@@ -1,13 +1,9 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import { sendJobExpirationWarning } from '@/lib/email'
+import { createSupabaseRouteClient } from '@/lib/supabase-server'
+import { emailTemplates, sendEmail } from '@/lib/email'
 
 export async function POST() {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
     const today = new Date()
     
@@ -38,13 +34,11 @@ export async function POST() {
       
       // Send email 7 days before expiration AND 1 day before expiration
       if (daysLeft === 7 || daysLeft === 1) {
-        await sendJobExpirationWarning(
-          job.profiles.email,
-          job.title,
-          daysLeft
-        )
-        emailsSent++
-        console.log(`📧 Warning sent: ${job.title} expires in ${daysLeft} days`)
+        const result = await sendEmail({
+          to: job.profiles.email,
+          ...emailTemplates.expirationWarning(job.title, daysLeft),
+        })
+        if (result.success) emailsSent++
       }
     }
     

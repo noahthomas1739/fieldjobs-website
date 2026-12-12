@@ -1,31 +1,26 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
-    
-    console.log('🔍 Analytics: Looking for jobs for userId:', userId) 
-    
+
     if (!userId) {
       return Response.json({ error: 'User ID required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get user's jobs
     const { data: jobs, error: jobsError } = await supabase
       .from('jobs')
       .select('id, title, created_at')
-      .eq('user_id', userId)
+      .eq('employer_id', userId)
       .eq('active', true)
-    
-    console.log('🔍 Analytics: Found jobs:', jobs) 
-    
+
     if (jobsError) {
       console.error('❌ Error fetching jobs:', jobsError)
       console.error('❌ User ID:', userId)
@@ -46,8 +41,6 @@ export async function GET(request) {
     }
     
     for (const job of jobs || []) {
-      console.log('🔍 Analytics: Processing job:', job.id, job.title)
-      
       // Get application count for this job
       const { data: applications, error: appError } = await supabase
         .from('applications')
@@ -68,15 +61,12 @@ export async function GET(request) {
           .eq('job_id', job.id)
         
         if (viewsError) {
-          console.log('⚠️ Job views table not found or error:', viewsError.message)
           // If table doesn't exist, just use 0 views
           jobViews = 0
         } else {
           jobViews = views?.length || 0
-          console.log('🔍 Analytics: Found views for job', job.id, ':', jobViews)
         }
       } catch (error) {
-        console.log('⚠️ Job views table not available:', error.message)
         jobViews = 0
       }
 
@@ -93,9 +83,7 @@ export async function GET(request) {
         applicationRate: jobViews > 0 ? Math.round((jobApplications / jobViews) * 100) : 0
       })
     }
-    
-    console.log('📊 Final analytics:', analytics)
-    
+
     return Response.json({ 
       success: true, 
       analytics 

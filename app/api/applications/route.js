@@ -1,577 +1,222 @@
-import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { notifyEmployer, notifyRecruiter, notifyRejection } from '@/lib/application-emails'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
-// Function to trigger first application prompt for free jobs
-const triggerFirstApplicationPrompt = async (supabase, jobId, employerId) => {
+const statuses = new Set(['submitted', 'shortlisted', 'interviewed', 'rejected'])
+
+async function promptForFirstApplication(supabase, job) {
+  const { count, error } = await supabase
+    .from('applications')
+    .select('id', { count: 'exact', head: true })
+    .eq('job_id', job.id)
+  if (error) throw error
+  if (count !== 1) return
+
+  const { data: prompt, error: lookupError } = await supabase
+    .from('upgrade_prompts')
+    .select('id')
+    .eq('job_id', job.id)
+    .eq('prompt_type', 'first_application')
+    .maybeSingle()
+  if (lookupError) throw lookupError
+  if (prompt) return
+
+  const { error: insertError } = await supabase.from('upgrade_prompts').insert({
+    user_id: job.employer_id,
+    job_id: job.id,
+    prompt_type: 'first_application',
+    triggered_at: new Date().toISOString(),
+  })
+  if (insertError) throw insertError
+}
+
+// A notification failure must never make a committed application look unsaved.
+async function sendNotification(send) {
   try {
-    console.log(`🔔 Checking if first application prompt needed for job ${jobId}`)
-    
-    // Check if job is a free job
-    const { data: job, error: jobError } = await supabase
-      .from('jobs')
-      .select('is_free_job, title, user_id')
-      .eq('id', jobId)
-      .single()
-
-    if (jobError || !job) {
-      console.error('Error fetching job for prompt:', jobError)
-      return
-    }
-
-    if (!job.is_free_job) {
-      console.log('Job is not a free job, skipping prompt')
-      return
-    }
-
-    // Check if this is the first application
-    const { data: existingApplications, error: appError } = await supabase
-      .from('applications')
-      .select('id')
-      .eq('job_id', jobId)
-
-    if (appError) {
-      console.error('Error checking existing applications:', appError)
-      return
-    }
-
-    const applicationCount = existingApplications?.length || 0
-    console.log(`📊 Application count for job ${jobId}: ${applicationCount}`)
-
-    if (applicationCount === 1) { // This is the first application
-      // Check if prompt already exists
-      const { data: existingPrompt, error: promptError } = await supabase
-        .from('upgrade_prompts')
-        .select('id')
-        .eq('job_id', jobId)
-        .eq('prompt_type', 'first_application')
-        .single()
-
-      if (promptError && promptError.code !== 'PGRST116') { // PGRST116 = no rows returned
-        console.error('Error checking existing prompt:', promptError)
-        return
-      }
-
-      if (!existingPrompt) {
-        // Create first application prompt
-        const { error: insertError } = await supabase
-          .from('upgrade_prompts')
-          .insert({
-            user_id: employerId,
-            job_id: jobId,
-            prompt_type: 'first_application',
-            triggered_at: new Date().toISOString()
-          })
-
-        if (insertError) {
-          console.error('Error creating upgrade prompt:', insertError)
-        } else {
-          console.log(`✅ Created first application prompt for job ${jobId}`)
-        }
-      }
-    }
+    return await send()
   } catch (error) {
-    console.error('Error in triggerFirstApplicationPrompt:', error)
+    console.error('Application notification failed:', error)
+    return false
   }
 }
 
 export async function GET(request) {
-  try {
-    console.log('🔍 Applications API called')
-    const { searchParams } = new URL(request.url)
-    const userId = searchParams.get('userId')
-    const employerId = searchParams.get('employerId')
-
-    console.log('📋 Parameters:', { userId, employerId })
-
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
-
-    if (!userId && !employerId) {
-      return NextResponse.json(
-        { error: 'User ID or Employer ID required' },
-        { status: 400 }
-      )
-    }
-
-    let applications = []
-
-    if (userId) {
-      console.log('👤 Fetching applications for job seeker:', userId)
-      
-      // Use correct column name: applicant_id
-      const { data: userApps, error: userError } = await supabase
-        .from('applications')
-        .select(`
-          *,
-          jobs!inner(id, title, company, user_id, status)
-        `)
-        .eq('applicant_id', userId)
-        .order('applied_at', { ascending: false })
-
-      if (userError) {
-        console.error('❌ Error fetching user applications:', userError)
-        return NextResponse.json({
-          error: 'Failed to fetch user applications',
-          details: userError.message
-        }, { status: 500 })
-      }
-
-      applications = userApps || []
-      console.log('📊 Found', applications.length, 'applications for user')
-
-    } else if (employerId) {
-      console.log('🏢 Fetching applications for employer:', employerId)
-      
-      // Get applications for employer's jobs using user_id
-      const { data: employerApps, error: appsError } = await supabase
-        .from('applications')
-        .select(`
-          *,
-          jobs!inner(id, title, company, user_id, status)
-        `)
-        .eq('jobs.user_id', employerId)
-        .order('applied_at', { ascending: false })
-
-      if (appsError) {
-        console.error('❌ Error fetching employer applications:', appsError)
-        return NextResponse.json({
-          error: 'Failed to fetch employer applications',
-          details: appsError.message
-        }, { status: 500 })
-      }
-
-      applications = employerApps || []
-      console.log('📊 Found', applications.length, 'applications for employer')
-    }
-
-    console.log('✅ Applications fetched successfully')
-
-    return NextResponse.json({
-      success: true,
-      applications: applications,
-      count: applications.length
-    })
-
-  } catch (error) {
-    console.error('💥 Unexpected error in applications API:', error)
-    return NextResponse.json({
-      error: 'Internal server error',
-      details: error.message,
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
-    }, { status: 500 })
+  const { searchParams } = new URL(request.url)
+  const userId = searchParams.get('userId')
+  const employerId = searchParams.get('employerId')
+  if (!userId && !employerId) {
+    return Response.json({ error: 'User ID or employer ID required' }, { status: 400 })
   }
+
+  const supabase = await createSupabaseRouteClient()
+  const denied = await checkAccount(supabase, userId || employerId)
+  if (denied) return denied
+
+  const { data, error } = await supabase
+    .from('applications')
+    .select('*, jobs!inner(id, title, company, employer_id, status)')
+    .eq(userId ? 'applicant_id' : 'jobs.employer_id', userId || employerId)
+    .order('applied_at', { ascending: false })
+
+  if (error) {
+    console.error('Application lookup failed:', error)
+    return Response.json({ error: 'Failed to fetch applications' }, { status: 500 })
+  }
+  return Response.json({ success: true, applications: data, count: data.length })
+}
+
+async function applyToExternalJob(supabase, jobId, userId, applicant) {
+  const { data: listing, error } = await supabase
+    .from('aggregated_jobs')
+    .select('title, company_name, contact_email, description, external_url, source')
+    .eq('id', jobId)
+    .eq('is_active', true)
+    .maybeSingle()
+  if (error) throw error
+  if (!listing) return Response.json({ error: 'Job not found' }, { status: 404 })
+
+  // The unique (external_job_id, user_id) constraint also covers concurrent submissions.
+  const { error: insertError } = await supabase.from('external_job_interests').insert({
+    ...applicant,
+    external_job_id: jobId,
+    user_id: userId,
+    job_title: listing.title,
+    company: listing.company_name,
+    external_url: listing.external_url,
+    source: listing.source,
+  })
+  if (insertError?.code === '23505') {
+    return Response.json({ error: 'You have already expressed interest in this job' }, { status: 409 })
+  }
+  if (insertError) throw insertError
+
+  const employerNotified = await sendNotification(() => notifyRecruiter(listing, applicant))
+  return Response.json({
+    success: true,
+    isExternal: true,
+    employerNotified,
+    message: employerNotified
+      ? 'Application submitted. The employer was notified at the contact on file for this listing.'
+      : 'Application saved on FieldJobs. We couldn’t email the employer. Check the original listing for application instructions.',
+  })
 }
 
 export async function POST(request) {
+  const body = await request.json().catch(() => null)
+  const { jobId, userId, firstName, lastName, email, phone, classification, isExternal } = body ?? {}
+  if (!jobId || !userId || ![firstName, lastName, email, phone].every(value => typeof value === 'string' && value.trim())) {
+    return Response.json({ error: 'Missing required fields' }, { status: 400 })
+  }
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
+    return Response.json({ error: 'Invalid email' }, { status: 400 })
+  }
+
   try {
-    console.log('📝 Creating new application')
-    
-    const { 
-      jobId, userId, firstName, lastName, email, phone, classification,
-      // External job fields
-      isExternal, externalUrl, externalSource, jobTitle, company 
-    } = await request.json()
+    const supabase = await createSupabaseRouteClient()
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const applicant = { first_name: firstName, last_name: lastName, email, phone, classification: classification || '' }
+    if (isExternal) return await applyToExternalJob(supabase, jobId, userId, applicant)
 
-    if (!userId || !firstName || !lastName || !email || !phone) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      )
-    }
-
-    // Handle EXTERNAL job applications differently
-    if (isExternal) {
-      console.log('📝 Processing external job application')
-      
-      // Check if already expressed interest in this external job
-      const { data: existingInterest, error: checkExtError } = await supabase
-        .from('external_job_interests')
-        .select('id')
-        .eq('external_job_id', jobId)
-        .eq('user_id', userId)
-        .single()
-
-      if (checkExtError && checkExtError.code !== 'PGRST116') {
-        // Table might not exist yet, continue anyway
-        console.log('Note: external_job_interests table may not exist')
-      }
-
-      if (existingInterest) {
-        return NextResponse.json(
-          { error: 'You have already expressed interest in this job' },
-          { status: 409 }
-        )
-      }
-
-      // Try to store the interest (table may not exist)
-      try {
-        await supabase
-          .from('external_job_interests')
-          .insert({
-            external_job_id: jobId,
-            user_id: userId,
-            first_name: firstName,
-            last_name: lastName,
-            email: email,
-            phone: phone,
-            classification: classification || '',
-            job_title: jobTitle,
-            company: company,
-            external_url: externalUrl,
-            source: externalSource,
-            created_at: new Date().toISOString()
-          })
-        console.log('✅ External job interest saved')
-      } catch (extErr) {
-        console.log('Note: Could not save to external_job_interests (table may not exist)')
-      }
-
-      let employerNotified = false
-      try {
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://field-job.com'
-        const emailRes = await fetch(`${baseUrl}/api/send-application-emails`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            isExternal: true,
-            aggregatedJobId: jobId,
-            applicantEmail: email,
-            applicantName: `${firstName} ${lastName}`,
-            applicantPhone: phone,
-            classification: classification || '',
-            jobTitle: jobTitle,
-            company: company,
-            externalUrl: externalUrl,
-            source: externalSource
-          })
-        })
-        const emailJson = await emailRes.json().catch(() => ({}))
-        employerNotified = !!emailJson.employerNotified
-        console.log('📧 External employer alert result', emailJson)
-      } catch (emailErr) {
-        console.error('📧 Failed to send external job confirmation:', emailErr)
-      }
-
-      return NextResponse.json({
-        success: true,
-        employerNotified,
-        message: employerNotified
-          ? 'Application submitted. The employer was notified at the contact on file for this listing.'
-          : 'Application saved on FieldJobs. This listing did not include a recruiting email we could verify, so the employer was not emailed automatically.',
-        isExternal: true
-      })
-    }
-
-    // STANDARD internal job application flow
-    if (!jobId) {
-      return NextResponse.json(
-        { error: 'Job ID required for internal jobs' },
-        { status: 400 }
-      )
-    }
-
-    // Check if user has already applied to this job using correct column name
-    const { data: existingApplication, error: checkError } = await supabase
+    const { data: existing, error: lookupError } = await supabase
       .from('applications')
       .select('id')
       .eq('job_id', jobId)
-      .eq('applicant_id', userId) // Using correct column name
-      .single()
+      .eq('applicant_id', userId)
+      .maybeSingle()
+    if (lookupError) throw lookupError
+    if (existing) return Response.json({ error: 'You have already applied to this job' }, { status: 409 })
 
-    if (checkError && checkError.code !== 'PGRST116') { // PGRST116 = no rows returned
-      console.error('Error checking existing application:', checkError)
-      return NextResponse.json(
-        { error: 'Database error while checking application' },
-        { status: 500 }
-      )
-    }
-
-    if (existingApplication) {
-      return NextResponse.json(
-        { error: 'You have already applied to this job' },
-        { status: 409 }
-      )
-    }
-
-    // Get job details including user_id
     const { data: job, error: jobError } = await supabase
       .from('jobs')
-      .select('id, title, company, user_id, is_free_job')
+      .select('id, title, company, employer_id, is_free_job')
       .eq('id', jobId)
-      .single()
+      .eq('active', true)
+      .maybeSingle()
+    if (jobError) throw jobError
+    if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
 
-    if (jobError) {
-      console.error('Error fetching job:', jobError)
-      return NextResponse.json(
-        { error: 'Job not found' },
-        { status: 404 }
-      )
-    }
-
-    // Get user's resume from profile
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('resume_url')
       .eq('id', userId)
-      .single()
+      .maybeSingle()
+    if (profileError) throw profileError
 
-    if (profileError) {
-      console.error('Error fetching user profile:', profileError)
-    }
-
-    // Create the application with correct schema
-    const applicationData = {
-      job_id: jobId,
-      applicant_id: userId, // Using correct column name
-      first_name: firstName,
-      last_name: lastName,
-      email: email,
-      phone: phone,
-      classification: classification || '',
-      status: 'pending',
-      resume_url: profile?.resume_url || null, // Auto-attach resume if available
-      applied_at: new Date().toISOString(),
-      created_at: new Date().toISOString()
-    }
-
-    console.log('📝 Attempting to create application with data:', applicationData)
-
-    const { data: application, error: applicationError } = await supabase
+    const timestamp = new Date().toISOString()
+    const { data: application, error } = await supabase
       .from('applications')
-      .insert(applicationData)
-      .select()
+      .insert({
+        ...applicant,
+        job_id: jobId,
+        applicant_id: userId,
+        status: 'pending',
+        resume_url: profile?.resume_url || null,
+        applied_at: timestamp,
+        created_at: timestamp,
+      })
+      .select('id, applied_at')
       .single()
 
-    if (applicationError) {
-      console.error('❌ Error creating application:', applicationError)
-      console.error('❌ Application data that failed:', applicationData)
-      console.error('❌ Error details:', {
-        code: applicationError.code,
-        message: applicationError.message,
-        details: applicationError.details,
-        hint: applicationError.hint
-      })
-      return NextResponse.json(
-        { error: 'Failed to submit application',
-          details: applicationError.message },
-        { status: 500 }
-      )
+    if (error?.code === '23505') {
+      return Response.json({ error: 'You have already applied to this job' }, { status: 409 })
     }
+    if (error) throw error
 
-    if (!application) {
-      console.error('❌ Application creation returned no data and no error')
-      return NextResponse.json(
-        { error: 'Application creation failed - no data returned' },
-        { status: 500 }
-      )
+    const employerNotified = await sendNotification(() => notifyEmployer(job, { ...applicant, applied_at: application.applied_at }))
+    if (job.is_free_job && job.employer_id) {
+      await promptForFirstApplication(supabase, job).catch(error => console.error('Upgrade prompt failed:', error))
     }
-
-    console.log('✅ Application created successfully')
-    console.log('📧 Application ID for email:', application.id)
-    console.log('📧 Application data:', {
-      id: application.id,
-      job_id: application.job_id,
-      applicant_id: application.applicant_id,
-      created_at: application.created_at
-    })
-
-    // Send application emails
-    try {
-      // Add small delay to ensure application is fully committed
-      await new Promise(resolve => setTimeout(resolve, 500))
-      
-      console.log('📧 Calling email API with application ID:', application.id)
-      
-      const emailResponse = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'https://field-jobs.co'}/api/send-application-emails`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          applicationId: application.id,
-          jobId: jobId,
-          applicantId: userId,
-          employerId: job.user_id
-        })
-      })
-      
-      if (emailResponse.ok) {
-        console.log('📧 Application emails sent successfully')
-      } else {
-        console.error('📧 Failed to send application emails')
-      }
-    } catch (emailError) {
-      console.error('📧 Email sending error:', emailError)
-    }
-
-    // Trigger first application prompt for free jobs
-    if (job.is_free_job && job.user_id) {
-      await triggerFirstApplicationPrompt(supabase, jobId, job.user_id)
-    }
-
-    return NextResponse.json({
+    return Response.json({
       success: true,
+      employerNotified,
       message: 'Application submitted successfully',
-      application: {
-        id: application.id,
-        job_title: job.title,
-        company: job.company,
-        applied_at: application.applied_at
-      }
+      application: { ...application, job_title: job.title, company: job.company },
     })
-
   } catch (error) {
-    console.error('Error submitting application:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    console.error('Application submission failed:', error)
+    return Response.json({ error: 'Failed to submit application' }, { status: 500 })
   }
 }
 
 export async function PUT(request) {
+  const { applicationId, status, userId } = (await request.json().catch(() => null)) ?? {}
+  if (!applicationId || !userId || !statuses.has(status)) {
+    return Response.json({ error: 'Invalid application, user or status' }, { status: 400 })
+  }
+
   try {
-    console.log('🚨 PUT METHOD CALLED - Starting application status update')
-    console.log('🔄 Updating application status')
-    
-    const { applicationId, status, userId } = await request.json()
-    console.log('📥 Request body:', { applicationId, status, userId })
-    
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
-    if (!applicationId || !status || !userId) {
-      console.error('❌ Missing required fields:', { applicationId, status, userId })
-      return NextResponse.json(
-        { error: 'Missing required fields: applicationId, status, userId' },
-        { status: 400 }
-      )
-    }
-
-    console.log('🔍 Looking for application:', applicationId, 'for user:', userId)
-
-    // First get the application
-    const { data: application, error: fetchError } = await supabase
+    const { data: application, error } = await supabase
       .from('applications')
-      .select('*')
+      .select('id, job_id, status, jobs!inner(title, company, employer_id)')
       .eq('id', applicationId)
-      .single()
+      .eq('jobs.employer_id', userId)
+      .maybeSingle()
+    if (error) throw error
+    if (!application) return Response.json({ error: 'Application not found' }, { status: 404 })
 
-    console.log('🔍 Application fetch result:', { application, fetchError })
-
-    if (fetchError) {
-      console.error('❌ Error fetching application:', fetchError)
-      return NextResponse.json(
-        { error: 'Application not found: ' + fetchError.message },
-        { status: 404 }
-      )
-    }
-
-    if (!application) {
-      console.error('❌ Application not found')
-      return NextResponse.json(
-        { error: 'Application not found' },
-        { status: 404 }
-      )
-    }
-
-    console.log('✅ Found application:', application.id, 'for job:', application.job_id)
-
-    // Then get the job to verify employer
-    const { data: job, error: jobError } = await supabase
-      .from('jobs')
-      .select('user_id')
-      .eq('id', application.job_id)
-      .single()
-
-    console.log('🔍 Job fetch result:', { job, jobError, jobId: application.job_id })
-
-    if (jobError || !job) {
-      console.error('❌ Error fetching job:', jobError)
-      return NextResponse.json(
-        { error: 'Job not found for this application' },
-        { status: 404 }
-      )
-    }
-
-    console.log('✅ Found job with employer:', job.user_id, 'requesting user:', userId)
-    console.log('🔍 User ID type:', typeof job.user_id, 'Requesting User ID type:', typeof userId)
-    console.log('🔍 User ID === Requesting User ID:', job.user_id === userId)
-    console.log('🔍 User ID == Requesting User ID:', job.user_id == userId)
-
-    // Check if user is the employer of the job (handle string/UUID comparison)
-    if (job.user_id !== userId && job.user_id !== String(userId)) {
-      console.error('❌ Unauthorized: User', userId, 'is not employer', job.user_id)
-      return NextResponse.json(
-        { error: 'Unauthorized: You can only update applications for your jobs' },
-        { status: 403 }
-      )
-    }
-
-    // Update application status using service role to bypass RLS
-    console.log('🔄 Attempting database update for application:', applicationId)
-    console.log('📝 Status being set:', status)
-    
-    // Create service role client to bypass RLS for this update
-    const { createClient } = require('@supabase/supabase-js')
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-    )
-    
-    // Use the status value directly - database constraint should allow it
-    console.log('🔍 Current application status:', application.status)
-    console.log('🔍 Setting status to:', status)
-    
-    const dbStatus = status
-    
-    const { data: updatedApplications, error: updateError } = await supabaseAdmin
+    // Match the previously read status so only one concurrent request can send a rejection.
+    const { data: updated, error: updateError } = await createSupabaseAdminClient()
       .from('applications')
-      .update({ 
-        status: dbStatus
-      })
-      .eq('id', applicationId)
+      .update({ status })
+      .eq('id', application.id)
+      .eq('job_id', application.job_id)
+      .eq('status', application.status)
       .select()
+      .maybeSingle()
+    if (updateError) throw updateError
+    if (!updated) return Response.json({ error: 'Application changed. Refresh and try again.' }, { status: 409 })
 
-    const updatedApplication = updatedApplications?.[0]
-
-    if (updateError) {
-      console.error('❌ Database update error:', updateError)
-      return NextResponse.json(
-        { error: 'Failed to update application status: ' + updateError.message },
-        { status: 500 }
-      )
+    if (status === 'rejected' && application.status !== status) {
+      await sendNotification(() => notifyRejection(application.jobs, updated))
     }
-
-    if (!updatedApplication) {
-      console.error('❌ No application was updated - possibly wrong ID or permissions')
-      return NextResponse.json(
-        { error: 'No application was updated. Check application ID and permissions.' },
-        { status: 404 }
-      )
-    }
-
-    console.log('✅ Application status updated successfully:', updatedApplication)
-
-    return NextResponse.json({
-      success: true,
-      message: 'Application status updated successfully',
-      application: updatedApplication
-    })
-
+    return Response.json({ success: true, message: 'Application status updated successfully', application: updated })
   } catch (error) {
-    console.error('Error updating application status:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    console.error('Application update failed:', error)
+    return Response.json({ error: 'Failed to update application status' }, { status: 500 })
   }
 }

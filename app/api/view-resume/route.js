@@ -1,11 +1,9 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { NextResponse } from 'next/server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
+    const supabase = await createSupabaseRouteClient()
     
     const { searchParams } = new URL(request.url)
     const applicantUserId = searchParams.get('userId')
@@ -15,6 +13,9 @@ export async function GET(request) {
     if (!applicantUserId || !employerId) {
       return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, employerId)
+    if (denied) return denied
     
     // Check if employer is viewing from their own job application (FREE)
     let isFreeAccess = false
@@ -22,9 +23,9 @@ export async function GET(request) {
       const { data: application } = await supabase
         .from('applications')
         .select('*, jobs!inner(*)')
-        .eq('user_id', applicantUserId)
+        .eq('applicant_id', applicantUserId)
         .eq('job_id', jobId)
-        .eq('jobs.user_id', employerId)
+        .eq('jobs.employer_id', employerId)
         .single()
       
       if (application) {

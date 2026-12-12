@@ -1,18 +1,10 @@
-// /app/api/sync-subscription-status/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import Stripe from 'stripe'
-
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { billingStripe as stripe } from '@/lib/stripe-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { userId } = await request.json()
 
@@ -20,7 +12,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'User ID is required' }, { status: 400 })
     }
 
-    console.log('🔄 Starting subscription sync for user:', userId)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get all subscriptions for this user from database
     const { data: dbSubscriptions, error: dbError } = await supabase
@@ -33,8 +26,6 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Database error' }, { status: 500 })
     }
 
-    console.log('📋 Found database subscriptions:', dbSubscriptions?.length || 0)
-
     let syncedCount = 0
     let canceledCount = 0
     let activeSubscriptions = []
@@ -42,16 +33,11 @@ export async function POST(request) {
     // Check each database subscription against Stripe
     for (const dbSub of dbSubscriptions || []) {
       if (!dbSub.stripe_subscription_id) {
-        console.log('⚠️ Subscription missing Stripe ID:', dbSub.id)
         continue
       }
 
       try {
-        console.log('🔍 Checking Stripe subscription:', dbSub.stripe_subscription_id)
-        
         const stripeSubscription = await stripe.subscriptions.retrieve(dbSub.stripe_subscription_id)
-        
-        console.log('📊 Stripe status:', stripeSubscription.status, 'DB status:', dbSub.status)
 
         // Check if status needs updating
         if (stripeSubscription.status === 'canceled' && dbSub.status === 'active') {
@@ -68,7 +54,6 @@ export async function POST(request) {
           if (updateError) {
             console.error('❌ Error updating subscription:', updateError)
           } else {
-            console.log('✅ Updated subscription to canceled:', dbSub.id)
             canceledCount++
           }
         } 
@@ -86,7 +71,6 @@ export async function POST(request) {
           if (updateError) {
             console.error('❌ Error updating subscription:', updateError)
           } else {
-            console.log('✅ Updated subscription to active:', dbSub.id)
             syncedCount++
           }
         }
@@ -102,11 +86,8 @@ export async function POST(request) {
         }
 
         syncedCount++
-
       } catch (stripeError) {
         if (stripeError.code === 'resource_missing') {
-          console.log('⚠️ Subscription not found in Stripe:', dbSub.stripe_subscription_id)
-          
           // Subscription doesn't exist in Stripe - mark as canceled in database
           const { error: updateError } = await supabase
             .from('subscriptions')
@@ -120,7 +101,6 @@ export async function POST(request) {
           if (updateError) {
             console.error('❌ Error updating missing subscription:', updateError)
           } else {
-            console.log('✅ Marked missing subscription as canceled:', dbSub.id)
             canceledCount++
           }
         } else {
@@ -140,8 +120,6 @@ export async function POST(request) {
 
     if (userData?.stripe_customer_id) {
       try {
-        console.log('🔍 Checking for active Stripe subscriptions not in database...')
-        
         const stripeSubscriptions = await stripe.subscriptions.list({
           customer: userData.stripe_customer_id,
           status: 'all',
@@ -157,7 +135,6 @@ export async function POST(request) {
             .single()
 
           if (!existingDbSub && ['active', 'trialing', 'past_due'].includes(stripeSub.status)) {
-            console.log('🆕 Found active Stripe subscription not in database:', stripeSub.id)
             foundMissingSubscriptions.push({
               stripeId: stripeSub.id,
               status: stripeSub.status,
@@ -183,10 +160,7 @@ export async function POST(request) {
       }
     }
 
-    console.log('✅ Sync completed:', result.details)
-
     return NextResponse.json(result)
-
   } catch (error) {
     console.error('❌ Critical error in subscription sync:', error)
     return NextResponse.json({ 

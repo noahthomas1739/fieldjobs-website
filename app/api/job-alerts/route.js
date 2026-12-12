@@ -1,12 +1,8 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -14,6 +10,9 @@ export async function GET(request) {
     if (!userId) {
       return Response.json({ error: 'User ID required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const { data: jobAlerts, error } = await supabase
       .from('job_alerts')
@@ -35,10 +34,7 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { 
       userId, 
@@ -56,6 +52,9 @@ export async function POST(request) {
         error: 'User ID, alert name, and frequency are required' 
       }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Safely parse salary values
     let minSalary = null
@@ -115,10 +114,7 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { 
       alertId, 
@@ -138,6 +134,9 @@ export async function PUT(request) {
         error: 'Alert ID and User ID are required' 
       }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const updateData = {}
     
@@ -195,10 +194,7 @@ export async function PUT(request) {
 
 export async function DELETE(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const alertId = searchParams.get('alertId')
@@ -209,6 +205,9 @@ export async function DELETE(request) {
         error: 'Alert ID and User ID are required' 
       }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const { error } = await supabase
       .from('job_alerts')

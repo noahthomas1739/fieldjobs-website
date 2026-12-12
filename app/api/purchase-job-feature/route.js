@@ -1,25 +1,24 @@
 import { createSupabaseRouteClient } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 
-import Stripe from 'stripe'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { billingStripe as stripe } from '@/lib/stripe-server'
 
 export async function POST(request) {
   try {
-    console.log('🎯 === JOB FEATURE PURCHASE STARTED ===')
-    
     const supabase = await createSupabaseRouteClient()
     
     const { jobId, featureType, userId } = await request.json()
-    
-    console.log('🎯 Purchase details:', { jobId, featureType, userId })
-    
+
     // Validate inputs
     if (!jobId || !featureType || !userId) {
       return Response.json({ error: 'Missing required fields' }, { status: 400 })
     }
     
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return Response.json({ error: 'Sign in required' }, { status: 401 })
+    if (user.id !== userId) return Response.json({ error: 'Access denied' }, { status: 403 })
+    await ensureProfileRow(supabase, user)
+
     // Dynamic pricing for job features
     const featurePricing = {
       'featured': {
@@ -52,21 +51,6 @@ export async function POST(request) {
       console.error('❌ Job not found:', jobError)
       return Response.json({ error: 'Job not found or access denied' }, { status: 404 })
     }
-    
-    console.log('✅ Job verified:', job.title)
-    
-    // Defensive fix for the "profiles row missing" bug - make sure this user
-    // has a profiles row before reading it below (see lib/profile.js for the
-    // root-cause writeup). Only do this when the session matches the
-    // claimed userId so we don't create rows on someone else's behalf.
-    try {
-      const { data: { user: sessionUser } } = await supabase.auth.getUser()
-      if (sessionUser?.id === userId) {
-        await ensureProfileRow(supabase, sessionUser)
-      }
-    } catch (err) {
-      console.log('⚠️ Could not verify/create profiles row ahead of feature purchase:', err?.message)
-    }
 
     // Get user profile for Stripe customer
     const { data: profile, error: profileError } = await supabase
@@ -79,9 +63,7 @@ export async function POST(request) {
       console.error('❌ Profile not found:', profileError)
       return Response.json({ error: 'User profile not found' }, { status: 404 })
     }
-    
-    console.log('✅ User profile found:', profile.email)
-    
+
     // IMPORTANT: Ensure metadata keys match what webhook expects
     const metadata = {
       type: 'job_feature',
@@ -92,14 +74,7 @@ export async function POST(request) {
       addon_type: featureType,
       featureType: featureType // Also include camelCase version
     }
-    
-    console.log('🎯 Creating Stripe session with metadata:', metadata)
-    console.log('🎯 Session config:', {
-      customer_email: profile.email,
-      line_items: featureConfig,
-      metadata: metadata
-    })
-    
+
     // Try to use Price IDs from environment, otherwise use dynamic pricing
     const priceIdMap = {
       'featured': process.env.NEXT_PUBLIC_STRIPE_FEATURED_PRICE_ID,
@@ -110,13 +85,11 @@ export async function POST(request) {
     const priceId = priceIdMap[featureType]
     
     if (priceId) {
-      console.log('✅ Using Price ID from environment for', featureType)
       lineItem = {
         price: priceId,
         quantity: 1
       }
     } else {
-      console.log('⚠️ No Price ID found, using dynamic pricing for', featureType)
       lineItem = {
         price_data: {
           currency: 'usd',
@@ -140,17 +113,12 @@ export async function POST(request) {
       cancel_url: `${process.env.NEXT_PUBLIC_BASE_URL}/employer?feature_cancelled=true`,
       metadata: metadata,
     })
-    
-    console.log('✅ Stripe session created:', session.id)
-    console.log('✅ Session metadata attached:', session.metadata)
-    console.log('🎯 === JOB FEATURE PURCHASE API COMPLETED ===')
-    
+
     return Response.json({
       sessionId: session.id,
       url: session.url,
       success: true,
     })
-    
   } catch (error) {
     console.error('❌ Error creating job feature checkout session:', error)
     return Response.json({ 

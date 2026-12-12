@@ -1,19 +1,15 @@
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
+    const supabase = await createSupabaseRouteClient()
 
     const { jobId, userId, userAgent, referrer } = await request.json()
 
     if (!jobId) {
       return NextResponse.json({ error: 'Job ID is required' }, { status: 400 })
     }
-
-    console.log('📊 Tracking job view:', { jobId, userId, userAgent, referrer })
 
     // Get client IP from headers
     const clientIP = request.headers.get('x-forwarded-for') || 
@@ -40,13 +36,10 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Failed to track view' }, { status: 500 })
     }
 
-    console.log('✅ Job view tracked:', viewRecord.id)
-
     return NextResponse.json({ 
       success: true, 
       viewId: viewRecord.id 
     })
-
   } catch (error) {
     console.error('❌ Track job view error:', error)
     return NextResponse.json(

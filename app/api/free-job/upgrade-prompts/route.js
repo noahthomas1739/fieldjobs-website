@@ -1,13 +1,9 @@
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -15,6 +11,9 @@ export async function GET(request) {
     if (!userId) {
       return NextResponse.json({ error: 'User ID required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const { data: prompts, error } = await supabase
       .from('upgrade_prompts')
@@ -45,16 +44,16 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { promptId, action } = await request.json()
 
     if (!promptId) {
       return NextResponse.json({ error: 'Prompt ID required' }, { status: 400 })
     }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in required' }, { status: 401 })
 
     const { error } = await supabase
       .from('upgrade_prompts')
@@ -63,6 +62,7 @@ export async function POST(request) {
         action_taken: action || 'shown'
       })
       .eq('id', promptId)
+      .eq('user_id', user.id)
 
     if (error) {
       console.error('Error updating prompt:', error)

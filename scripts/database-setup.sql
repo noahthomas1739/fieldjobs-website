@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS aggregated_jobs (
   salary_min INTEGER,
   salary_max INTEGER,
   external_url TEXT,
-  external_id VARCHAR(100) UNIQUE NOT NULL,
+  external_id VARCHAR(100) NOT NULL,
   source VARCHAR(50) NOT NULL, -- 'adzuna', 'jsearch', 'remoteok'
   industry VARCHAR(50),
   employment_type VARCHAR(50) DEFAULT 'full_time',
@@ -191,56 +191,42 @@ CREATE INDEX IF NOT EXISTS idx_automation_runs_started ON automation_runs(starte
 -- Enable RLS on all tables
 ALTER TABLE aggregated_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tried_domains ENABLE ROW LEVEL SECURITY;
 ALTER TABLE email_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE email_service_usage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE external_job_interests ENABLE ROW LEVEL SECURITY;
 
--- Allow service role full access (for automation scripts)
-CREATE POLICY "Service role has full access to aggregated_jobs"
-  ON aggregated_jobs FOR ALL
-  USING (true)
-  WITH CHECK (true);
+-- Supabase's service role already bypasses RLS. Retire earlier policies
+-- that granted every database role access to the automation tables.
+DROP POLICY IF EXISTS "Service role has full access to aggregated_jobs" ON aggregated_jobs;
+DROP POLICY IF EXISTS "Service role has full access to leads" ON leads;
+DROP POLICY IF EXISTS "Service role has full access to email_log" ON email_log;
+DROP POLICY IF EXISTS "Service role has full access to email_service_usage" ON email_service_usage;
+DROP POLICY IF EXISTS "Service role has full access to automation_runs" ON automation_runs;
+DROP POLICY IF EXISTS "Service role has full access to external_job_interests" ON external_job_interests;
 
-CREATE POLICY "Service role has full access to leads"
-  ON leads FOR ALL
-  USING (true)
-  WITH CHECK (true);
+DROP POLICY IF EXISTS "Read active listings" ON aggregated_jobs;
+CREATE POLICY "Read active listings"
+  ON aggregated_jobs FOR SELECT TO anon, authenticated
+  USING (is_active);
 
-CREATE POLICY "Service role has full access to email_log"
-  ON email_log FOR ALL
-  USING (true)
-  WITH CHECK (true);
-
-CREATE POLICY "Service role has full access to email_service_usage"
-  ON email_service_usage FOR ALL
-  USING (true)
-  WITH CHECK (true);
-
-CREATE POLICY "Service role has full access to automation_runs"
-  ON automation_runs FOR ALL
-  USING (true)
-  WITH CHECK (true);
-
+DROP POLICY IF EXISTS "Users can insert own external job interests" ON external_job_interests;
 CREATE POLICY "Users can insert own external job interests"
-  ON external_job_interests FOR INSERT
+  ON external_job_interests FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can view own external job interests" ON external_job_interests;
 CREATE POLICY "Users can view own external job interests"
-  ON external_job_interests FOR SELECT
+  ON external_job_interests FOR SELECT TO authenticated
   USING (auth.uid() = user_id);
-
-CREATE POLICY "Service role has full access to external_job_interests"
-  ON external_job_interests FOR ALL
-  USING (true)
-  WITH CHECK (true);
 
 -- ==========================================
 -- HELPFUL VIEWS
 -- ==========================================
 
 -- View: Daily email stats
-CREATE OR REPLACE VIEW daily_email_stats AS
+CREATE OR REPLACE VIEW daily_email_stats WITH (security_invoker = true) AS
 SELECT 
   DATE(sent_at) as date,
   COUNT(*) as total_sent,
@@ -252,7 +238,7 @@ GROUP BY DATE(sent_at)
 ORDER BY date DESC;
 
 -- View: Lead funnel
-CREATE OR REPLACE VIEW lead_funnel AS
+CREATE OR REPLACE VIEW lead_funnel WITH (security_invoker = true) AS
 SELECT 
   status,
   COUNT(*) as count,
@@ -269,7 +255,7 @@ ORDER BY
   END;
 
 -- View: Jobs by source
-CREATE OR REPLACE VIEW jobs_by_source AS
+CREATE OR REPLACE VIEW jobs_by_source WITH (security_invoker = true) AS
 SELECT 
   source,
   COUNT(*) as total_jobs,

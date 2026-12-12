@@ -6,10 +6,8 @@ import { ensureProfileRow } from '@/lib/profile'
 export async function POST(request) {
   try {
     const { addonType, priceId, quantity = 1, jobId = null } = await request.json()
-    console.log('Received addon purchase request:', { addonType, priceId, quantity, jobId })
     
     // Note: priceId is optional - we'll use dynamic pricing if not provided
-    console.log('Processing addon purchase with priceId:', priceId || 'dynamic')
     
     const supabase = await createSupabaseRouteClient()
     
@@ -43,6 +41,7 @@ export async function POST(request) {
       .eq('id', user.id)
       .single()
 
+    if (profileError) throw profileError
     if (profile?.stripe_customer_id) {
       customerId = profile.stripe_customer_id
     } else {
@@ -155,9 +154,7 @@ export async function POST(request) {
       metadata: metadata
     })
 
-    console.log('Created addon session:', session.id)
     return NextResponse.json({ sessionId: session.id, url: session.url })
-    
   } catch (error) {
     console.error('Error in addon purchase API:', error)
     return NextResponse.json({ 

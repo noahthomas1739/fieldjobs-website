@@ -1,8 +1,8 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST() {
   try {
+    const supabase = await createSupabaseRouteClient()
     const today = new Date()
     
     // Get all active jobs from free users
@@ -45,8 +45,6 @@ export async function POST() {
         console.error('Error expiring jobs:', updateError)
         return Response.json({ error: 'Update error' }, { status: 500 })
       }
-      
-      console.log(`✅ Expired ${jobsToExpire.length} jobs`)
     }
     
     return Response.json({ 

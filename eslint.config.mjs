@@ -10,7 +10,16 @@ const compat = new FlatCompat({
 });
 
 const eslintConfig = [
+  { ignores: [".next/**", "out/**", "dist/**", "build/**", "coverage/**", "tmp/**", "temp/**", "next-env.d.ts"] },
   ...compat.extends("next/core-web-vitals"),
+  {
+    files: ["app/**/*.js", "components/**/*.js", "lib/**/*.js", "scripts/**/*.js"],
+    rules: { "no-undef": "error", "no-const-assign": "error" },
+  },
+  {
+    files: ["app/**/*.js", "components/**/*.js", "lib/**/*.js"],
+    rules: { "no-unused-vars": ["error", { args: "none", caughtErrors: "none" }] },
+  },
   {
     rules: {
       "react/no-unescaped-entities": "off",

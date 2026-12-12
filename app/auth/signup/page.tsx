@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
+import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import { ensureProfileRow } from '@/lib/profile'
 import { Building2, FileText, HardHat } from 'lucide-react'
 import { AuthPanel, OAuthButtons, PasswordInput, authError, authInput, authLink, authPrimary, authSecondary, oauthOptions, type OAuthProvider } from '../auth-ui'
@@ -66,7 +66,7 @@ function AttachmentField({ id, label, accept, hint, file, onChange }: {
 function SignupPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const supabase = createClientComponentClient()
+  const supabase = createSupabaseBrowserClient()
 
   // Support being linked to directly with a known account type (e.g. from the
   // public /employers pricing page: /auth/signup?type=employer&returnTo=/employers)

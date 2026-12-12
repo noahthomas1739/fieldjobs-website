@@ -32,13 +32,11 @@ export async function POST(request) {
     
     let lineItem
     if (singleJobPriceId) {
-      console.log('✅ Using Single Job Price ID from environment')
       lineItem = {
         price: singleJobPriceId,
         quantity: 1
       }
     } else {
-      console.log('⚠️ No Price ID found, using dynamic pricing')
       lineItem = {
         price_data: {
           currency: 'usd',

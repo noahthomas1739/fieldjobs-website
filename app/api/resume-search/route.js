@@ -1,14 +1,16 @@
 // app/api/resume-search/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in required' }, { status: 401 })
+    if (!(await isEmployerAccount(supabase, user))) {
+      return NextResponse.json({ error: 'Employer account required' }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     
@@ -16,8 +18,6 @@ export async function GET(request) {
     const keywords = searchParams.get('keywords') || ''
     const location = searchParams.get('location') || ''
     const classification = searchParams.get('classification') || ''
-
-    console.log('🔍 Resume search parameters:', { keywords, location, classification })
 
     // Build the query - search profiles table for job seekers with resumes
     let query = supabase
@@ -52,14 +52,11 @@ export async function GET(request) {
       }, { status: 500 })
     }
 
-    console.log(`✅ Found ${profiles?.length || 0} matching profiles`)
-
     return NextResponse.json({
       success: true,
       profiles: profiles || [],
       count: profiles?.length || 0
     })
-
   } catch (error) {
     console.error('❌ Resume search server error:', error)
     return NextResponse.json({ 

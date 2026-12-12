@@ -2,13 +2,11 @@
 // Opens résumés in Google Docs Viewer.
 
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
+    const supabase = await createSupabaseRouteClient()
 
     // Get current user
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -16,22 +14,7 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Unauthorized - please log in' }, { status: 401 })
     }
 
-    // Check user metadata first (most reliable), then fall back to profiles table
-    const userMetadata = user.user_metadata
-    let isEmployer = userMetadata?.account_type === 'employer'
-    
-    // If not found in metadata, check profiles table
-    if (!isEmployer) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('account_type')
-        .eq('id', user.id)
-        .single()
-      
-      isEmployer = profile?.account_type === 'employer'
-    }
-
-    if (!isEmployer) {
+    if (!(await isEmployerAccount(supabase, user))) {
       return NextResponse.json({ error: 'Access denied - employers only' }, { status: 403 })
     }
 

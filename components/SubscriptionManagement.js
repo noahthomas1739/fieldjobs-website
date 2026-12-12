@@ -55,7 +55,6 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
       
       if (data.success && data.scheduledChanges) {
         setScheduledChanges(data.scheduledChanges)
-        console.log('Loaded scheduled changes:', data.scheduledChanges)
       }
     } catch (error) {
       console.error('Error loading scheduled changes:', error)
@@ -178,32 +177,6 @@ const SubscriptionManagement = ({ user, subscription, onSubscriptionUpdate }) =>
     } catch (error) {
       console.error('Error scheduling downgrade:', error)
       alert('Error scheduling downgrade. Please try again.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleBillingPortal = async () => {
-    try {
-      setIsLoading(true)
-      const response = await fetch('/api/stripe/manage-subscription', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'get_billing_portal',
-          userId: user.id
-        })
-      })
-
-      const data = await response.json()
-      if (data.success) {
-        window.open(data.url, '_blank')
-      } else {
-        alert('Error accessing billing portal. Please try again.')
-      }
-    } catch (error) {
-      console.error('Error accessing billing portal:', error)
-      alert('Error accessing billing portal. Please try again.')
     } finally {
       setIsLoading(false)
     }

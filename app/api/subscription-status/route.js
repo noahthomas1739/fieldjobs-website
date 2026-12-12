@@ -1,17 +1,10 @@
-// app/api/subscription-status/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import Stripe from 'stripe'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { billingStripe as stripe, toIsoFromUnixSeconds } from '@/lib/stripe-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -23,7 +16,8 @@ export async function GET(request) {
       }, { status: 400 })
     }
 
-    console.log('📊 Fetching subscription status for user:', userId)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get user's LATEST active subscription (in case of multiple)
     const { data: subscription, error: subError } = await supabase
@@ -45,8 +39,6 @@ export async function GET(request) {
 
     // ENHANCED: If no active subscription in database, check Stripe directly
     if (!subscription) {
-      console.log('🔍 No active subscription in database, checking Stripe...')
-      
       // Get user's customer ID from any subscription record OR from profile
       let stripeCustomerId = null
       
@@ -69,7 +61,6 @@ export async function GET(request) {
         
         if (profile?.stripe_customer_id) {
           stripeCustomerId = profile.stripe_customer_id
-          console.log('✅ Found customer ID from profile:', stripeCustomerId)
         }
       }
 
@@ -83,8 +74,6 @@ export async function GET(request) {
         .order('created_at', { ascending: false })
 
       if (oneTimePayments && oneTimePayments.length > 0) {
-        console.log(`🔍 Found ${oneTimePayments.length} one-time payments for user`)
-        
         // Check if any single job purchases are still valid (not expired)
         const validSingleJobs = oneTimePayments.filter(payment => {
           if (payment.payment_type === 'single_job') {
@@ -96,7 +85,6 @@ export async function GET(request) {
         })
 
         if (validSingleJobs.length > 0) {
-          console.log(`✅ Found ${validSingleJobs.length} valid single job purchases`)
           return NextResponse.json({
             success: true,
             subscription: null,
@@ -119,36 +107,19 @@ export async function GET(request) {
             limit: 10
           })
 
-          console.log(`🔍 Found ${activeSubscriptions.data.length} active subscriptions in Stripe`)
-
           if (activeSubscriptions.data.length > 0) {
             const stripeSubscription = activeSubscriptions.data[0] // Most recent
             
             // Sync the missing subscription to database
             const planDetails = getPlanDetailsFromStripeSubscription(stripeSubscription)
-            console.log('🔄 Syncing missing subscription from Stripe:', planDetails.planType)
             
             // Clean up any old subscriptions first
             await cleanupOldSubscriptions(userId, stripeSubscription.id, supabase)
             
-            // Validate and convert timestamps safely
-            const periodStart = stripeSubscription.current_period_start 
-              ? new Date(stripeSubscription.current_period_start * 1000) 
-              : new Date()
-            const periodEnd = stripeSubscription.current_period_end 
-              ? new Date(stripeSubscription.current_period_end * 1000) 
-              : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) // 1 year from now
-            
-            // Validate dates are valid
-            if (isNaN(periodStart.getTime())) {
-              console.error('⚠️ Invalid period start date from Stripe')
-              periodStart = new Date()
-            }
-            if (isNaN(periodEnd.getTime())) {
-              console.error('⚠️ Invalid period end date from Stripe')
-              periodEnd = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
-            }
-            
+            const item = stripeSubscription.items.data[0]
+            const periodStart = toIsoFromUnixSeconds(stripeSubscription.current_period_start ?? item?.current_period_start)
+            const periodEnd = toIsoFromUnixSeconds(stripeSubscription.current_period_end ?? item?.current_period_end)
+
             const { data: syncedSubscription, error: syncError } = await supabase
               .from('subscriptions')
               .insert({
@@ -160,8 +131,8 @@ export async function GET(request) {
                 price: planDetails.price,
                 active_jobs_limit: planDetails.jobLimit,
                 credits: planDetails.credits,
-                current_period_start: periodStart.toISOString(),
-                current_period_end: periodEnd.toISOString(),
+                current_period_start: periodStart ?? new Date().toISOString(),
+                current_period_end: periodEnd ?? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
                 created_at: new Date().toISOString(),
                 updated_at: new Date().toISOString()
               })
@@ -169,7 +140,6 @@ export async function GET(request) {
               .single()
             
             if (!syncError && syncedSubscription) {
-              console.log('✅ Successfully synced missing subscription from Stripe')
               return await processSubscriptionResponse(userId, syncedSubscription, supabase);
             } else {
               console.error('❌ Failed to sync subscription:', syncError);
@@ -189,8 +159,6 @@ export async function GET(request) {
       .eq('status', 'active')
 
     if (allActiveSubscriptions && allActiveSubscriptions.length > 1) {
-      console.log(`⚠️ Found ${allActiveSubscriptions.length} active subscriptions for user ${userId}, cleaning up...`)
-      
       // Keep only the most recent one, cancel the others
       const sortedSubs = allActiveSubscriptions.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
       const subsToCancel = sortedSubs.slice(1) // All except the first (most recent)
@@ -204,14 +172,11 @@ export async function GET(request) {
             cancelled_at: new Date().toISOString()
           })
           .in('id', idsToCancel)
-        
-        console.log(`✅ Cancelled ${subsToCancel.length} duplicate subscriptions`)
       }
     }
 
     // Process the subscription response
     return await processSubscriptionResponse(userId, subscription, supabase)
-
   } catch (error) {
     console.error('❌ Subscription status server error:', error)
     return NextResponse.json({ 
@@ -231,6 +196,7 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
     .eq('user_id', userId)
     .single()
 
+  if (creditError && creditError.code !== 'PGRST116') throw creditError
   if (creditBalance) {
     // Check if monthly credits need refreshing
     const today = new Date()
@@ -240,8 +206,6 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
     let currentMonthlyCredits = creditBalance.monthly_credits
 
     if (daysDiff >= 30 && subscription) {
-      console.log('🔄 Monthly credits refresh needed for user:', userId)
-      
       const monthlyCredits = {
         'starter': 0,
         'growth': 5,
@@ -292,7 +256,6 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
 
   // If no subscription found, return default values
   if (!subscription) {
-    console.log('ℹ️ No subscription found for user, returning defaults')
     return NextResponse.json({
       success: true,
       subscription: null,
@@ -324,15 +287,12 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
       })
       
       additionalSingleJobs = validSingleJobs.length
-      console.log(`✅ Found ${additionalSingleJobs} additional single job purchases for subscribed user`)
     }
   } catch (singleJobError) {
     console.error('⚠️ Error fetching single job purchases for subscribed user:', singleJobError)
   }
 
   const totalJobLimit = (subscription.active_jobs_limit || 0) + additionalSingleJobs
-
-  console.log(`✅ Active subscription found: ${subscription.plan_type}, ${totalCredits} total credits, ${totalJobLimit} total job limit`)
 
   return NextResponse.json({
     success: true,
@@ -349,8 +309,6 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
 
 // Helper function to clean up old subscriptions
 async function cleanupOldSubscriptions(userId, newStripeSubscriptionId, supabase) {
-  console.log('🧹 Cleaning up old subscriptions for user:', userId)
-  
   const { error } = await supabase
     .from('subscriptions')
     .update({ 
@@ -363,14 +321,11 @@ async function cleanupOldSubscriptions(userId, newStripeSubscriptionId, supabase
   
   if (error) {
     console.error('⚠️ Error cleaning up old subscriptions:', error)
-  } else {
-    console.log('✅ Cleaned up old subscriptions')
   }
 }
 
 // Helper function to extract plan details from Stripe subscription
 function getPlanDetailsFromStripeSubscription(stripeSubscription) {
-  const priceId = stripeSubscription.items.data[0]?.price?.id
   const amount = stripeSubscription.items.data[0]?.price?.unit_amount || 0
   
   // Map price amounts to plan types

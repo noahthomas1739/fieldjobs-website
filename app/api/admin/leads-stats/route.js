@@ -1,5 +1,4 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
-import { cookies } from 'next/headers';
+import { createSupabaseRouteClient } from '@/lib/supabase-server';
 import { NextResponse } from 'next/server';
 
 const { getLeadGenStats } = require('../../../../scripts/lead-gen-health');
@@ -21,8 +20,7 @@ export async function GET() {
       );
     }
 
-    const cookieStore = await cookies();
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore });
+    const supabase = await createSupabaseRouteClient();
     const {
       data: { user },
       error: authError,

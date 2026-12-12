@@ -1,13 +1,9 @@
 // /app/api/applied-jobs/route.js - Fixed format for dashboard
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -16,7 +12,8 @@ export async function GET(request) {
       return Response.json({ error: 'User ID required' }, { status: 400 })
     }
 
-    console.log('Fetching applied jobs for user:', userId)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get applications for this user with job details
     const { data: applications, error } = await supabase
@@ -48,8 +45,6 @@ export async function GET(request) {
       console.error('Error fetching applied jobs:', error)
       return Response.json({ error: 'Failed to fetch applied jobs: ' + error.message }, { status: 500 })
     }
-
-    console.log(`Found ${applications?.length || 0} applications for user ${userId}`)
 
     // Return in the format your dashboard expects
     return Response.json({ 

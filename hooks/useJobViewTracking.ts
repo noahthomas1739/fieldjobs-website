@@ -24,7 +24,6 @@ export function useJobViewTracking(jobId: string | number | null | undefined, us
         })
 
         if (response.ok) {
-          console.log('📊 Job view tracked successfully')
           hasTracked.current = true
         } else {
           console.error('❌ Failed to track job view')

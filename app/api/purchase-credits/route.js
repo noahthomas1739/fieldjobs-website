@@ -4,11 +4,9 @@ import { ensureProfileRow } from '@/lib/profile'
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe-server'
 
-
 export async function POST(request) {
   try {
-    const { priceId, credits, packageType, amount } = await request.json()
-    console.log('💰 Resume credits purchase request:', { priceId, credits, packageType, amount })
+    const { packageType } = await request.json()
     
     const supabase = await createSupabaseRouteClient()
 
@@ -42,6 +40,7 @@ export async function POST(request) {
       .eq('id', user.id)
       .single()
 
+    if (profileError) throw profileError
     if (profile?.stripe_customer_id) {
       customerId = profile.stripe_customer_id
     } else {
@@ -84,13 +83,11 @@ export async function POST(request) {
     const stripePriceId = priceIdMap[addonType]
     
     if (stripePriceId) {
-      console.log('✅ Using Price ID from environment for', addonType)
       lineItem = { 
         price: stripePriceId,
         quantity: 1 
       }
     } else {
-      console.log('⚠️ No Price ID found, using dynamic pricing for', addonType)
       lineItem = { 
         price_data: {
           currency: 'usd',
@@ -122,9 +119,7 @@ export async function POST(request) {
       metadata: metadata
     })
 
-    console.log('✅ Created resume credits session:', session.id)
     return NextResponse.json({ sessionId: session.id, url: session.url })
-
   } catch (error) {
     console.error('❌ Purchase credits server error:', error)
     return NextResponse.json({ 

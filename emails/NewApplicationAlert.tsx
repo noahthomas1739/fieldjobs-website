@@ -148,14 +148,6 @@ const header = {
   textAlign: 'center' as const,
 }
 
-const h1 = {
-  color: '#ffffff',
-  fontSize: '24px',
-  fontWeight: 'bold',
-  margin: '0',
-  padding: '0',
-}
-
 const content = {
   padding: '40px 40px',
 }

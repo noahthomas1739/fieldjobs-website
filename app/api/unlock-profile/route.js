@@ -1,14 +1,10 @@
 // app/api/unlock-profile/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { profileId, userId } = await request.json()
 
@@ -19,17 +15,18 @@ export async function POST(request) {
       }, { status: 400 })
     }
 
-    console.log('🔓 Unlocking profile:', { profileId, userId })
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get user's credit balance
-    const { data: creditBalance, error: creditError } = await supabase
+    let { data: creditBalance, error: creditError } = await supabase
       .from('credit_balances')
       .select('monthly_credits, purchased_credits, last_monthly_refresh')
       .eq('user_id', userId)
       .single()
 
-    if (creditError || !creditBalance) {
-      console.error('❌ Error fetching credit balance:', creditError)
+    if (creditError && creditError.code !== 'PGRST116') throw creditError
+    if (!creditBalance) {
       
       // Try to create initial credit balance if it doesn't exist
       const { data: subscription } = await supabase
@@ -72,8 +69,6 @@ export async function POST(request) {
     const daysDiff = Math.floor((today - lastRefresh) / (1000 * 60 * 60 * 24))
 
     if (daysDiff >= 30) {
-      console.log('🔄 Refreshing monthly credits for user:', userId)
-      
       // Get user's current subscription plan
       const { data: subscription } = await supabase
         .from('subscriptions')
@@ -106,7 +101,6 @@ export async function POST(request) {
     const totalCredits = creditBalance.monthly_credits + creditBalance.purchased_credits
 
     if (totalCredits < 1) {
-      console.log('❌ Insufficient credits:', totalCredits)
       return NextResponse.json({ 
         success: false, 
         error: 'Insufficient credits' 
@@ -119,10 +113,8 @@ export async function POST(request) {
 
     if (newMonthlyCredits > 0) {
       newMonthlyCredits -= 1
-      console.log('💳 Using monthly credit. Remaining monthly:', newMonthlyCredits)
     } else {
       newPurchasedCredits -= 1
-      console.log('💰 Using purchased credit. Remaining purchased:', newPurchasedCredits)
     }
 
     // Update credit balance
@@ -158,14 +150,12 @@ export async function POST(request) {
     }
 
     const totalRemaining = newMonthlyCredits + newPurchasedCredits
-    console.log(`✅ Profile unlocked! Total credits remaining: ${totalRemaining}`)
 
     return NextResponse.json({
       success: true,
       creditsRemaining: totalRemaining,
       message: 'Profile unlocked successfully'
     })
-
   } catch (error) {
     console.error('❌ Unlock profile server error:', error)
     return NextResponse.json({ 

@@ -3,7 +3,7 @@
 import { Suspense, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
+import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
 import { AuthPanel, OAuthButtons, PasswordInput, authError, authInput, authLink, authPrimary, oauthOptions, type OAuthProvider } from '../auth-ui'
 
@@ -14,7 +14,7 @@ function LoginContent() {
   const [pending, setPending] = useState<'email' | OAuthProvider | null>(null)
   const router = useRouter()
   const searchParams = useSearchParams()
-  const supabase = createClientComponentClient()
+  const supabase = createSupabaseBrowserClient()
   const returnTo = sanitizeReturnTo(searchParams.get('returnTo') ?? searchParams.get('redirect'))
 
   async function handleEmailLogin(event: FormEvent<HTMLFormElement>) {

@@ -1,12 +1,8 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -14,6 +10,9 @@ export async function GET(request) {
     if (!userId) {
       return Response.json({ error: 'User ID is required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get profile using id (user_id is the primary key)
     const { data: profile, error } = await supabase
@@ -40,10 +39,7 @@ export async function GET(request) {
 
 export async function PUT(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
     const { 
       userId, 
@@ -58,6 +54,9 @@ export async function PUT(request) {
     if (!userId) {
       return Response.json({ error: 'User ID is required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Update profile using id (user_id is the primary key)
     const { data: profile, error } = await supabase

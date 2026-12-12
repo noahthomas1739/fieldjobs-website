@@ -1,14 +1,10 @@
 // /app/api/subscription-schedule-status/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -20,7 +16,8 @@ export async function GET(request) {
       }, { status: 400 })
     }
 
-    console.log('📅 Checking subscription schedule status for user:', userId)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Get current subscription
     const { data: subscription, error: subError } = await supabase
@@ -54,8 +51,6 @@ export async function GET(request) {
       }, { status: 500 })
     }
 
-    console.log(`✅ Found ${scheduledChanges?.length || 0} scheduled changes`)
-
     return NextResponse.json({
       success: true,
       hasActiveSubscription: true,
@@ -77,7 +72,6 @@ export async function GET(request) {
         createdAt: change.created_at
       })) || []
     })
-
   } catch (error) {
     console.error('❌ Subscription schedule status error:', error)
     return NextResponse.json({ 

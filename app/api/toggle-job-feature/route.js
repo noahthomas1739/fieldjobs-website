@@ -1,13 +1,9 @@
 // /app/api/toggle-job-feature/route.js
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { jobId, featureType, isEnabled, userId } = await request.json()
 
@@ -15,6 +11,9 @@ export async function POST(request) {
     if (!jobId || !featureType || typeof isEnabled !== 'boolean' || !userId) {
       return Response.json({ error: 'Missing required fields' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Verify job belongs to user
     const { data: job, error: jobError } = await supabase

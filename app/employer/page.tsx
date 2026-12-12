@@ -87,18 +87,9 @@ function EmployerDashboardContent() {
   const [freeJobEligible, setFreeJobEligible] = useState(false)
   const [checkingEligibility, setCheckingEligibility] = useState(true)
   const [showFreeJobForm, setShowFreeJobForm] = useState(false)
-  const [pendingPrompts, setPendingPrompts] = useState<any[]>([])
   const [showUpgradePrompt, setShowUpgradePrompt] = useState(false)
   const [currentPrompt, setCurrentPrompt] = useState<any>(null)
-  
-  // Subscription check state for prevention logic
-  const [subscriptionCheck, setSubscriptionCheck] = useState({
-    loading: true,
-    hasActiveSubscription: false,
-    currentPlan: 'free',
-    canPurchaseNew: true
-  })
-  
+
   // Modal states
   const [showJobForm, setShowJobForm] = useState(false)
   const [showApplicationModal, setShowApplicationModal] = useState(false)
@@ -154,10 +145,6 @@ function EmployerDashboardContent() {
   const [statusFilter, setStatusFilter] = useState('') // Empty = show all statuses
   const [updatingApplication, setUpdatingApplication] = useState(false)
 
-  // Track notification state to prevent duplicates
-  const [notificationShown, setNotificationShown] = useState(false)
-  const [processingPayment, setProcessingPayment] = useState(false)
-
   // Free job functions
   const checkFreeJobEligibility = async () => {
     try {
@@ -184,7 +171,6 @@ function EmployerDashboardContent() {
       const data = await response.json()
 
       if (data.success && data.prompts.length > 0) {
-        setPendingPrompts(data.prompts)
         const urgentPrompt = data.prompts[0]
         setCurrentPrompt(urgentPrompt)
         setShowUpgradePrompt(true)
@@ -202,7 +188,6 @@ function EmployerDashboardContent() {
     setSavingJob(true)
     setJobFormError('')
     try {
-
       const response = await fetch('/api/free-job/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -361,7 +346,6 @@ function EmployerDashboardContent() {
   }
 
   const renderSubscriptionButton = (plan: string, priceId: string) => {
-    // Use the actual subscription state instead of subscriptionCheck for more accurate data
     const currentPlan = subscription.tier || 'free'
     const hasActiveSubscription = subscription.tier !== 'free' && subscription.stripeSubscriptionId
     const isCurrentPlan = currentPlan === plan
@@ -369,8 +353,6 @@ function EmployerDashboardContent() {
     const planLevel = getPlanLevel(plan)
     const isUpgrade = hasActiveSubscription && planLevel > currentLevel
     const isDowngrade = hasActiveSubscription && planLevel < currentLevel
-    
-    console.log(`Button for ${plan}: current=${currentPlan}, isCurrentPlan=${isCurrentPlan}, hasActive=${hasActiveSubscription}`)
 
     if (isCurrentPlan) {
       return (
@@ -426,7 +408,6 @@ function EmployerDashboardContent() {
     try {
       setIsLoading(true)
       
-      // Use actual subscription state instead of subscriptionCheck
       const hasActiveSubscription = subscription.tier !== 'free' && subscription.stripeSubscriptionId
       
       if (hasActiveSubscription) {
@@ -452,9 +433,7 @@ function EmployerDashboardContent() {
       })
       
       const data = await response.json()
-      
-      console.log('Subscription response:', data) // Debug log
-      
+
       if (!response.ok) {
         if (data.shouldUpgrade || data.redirectToBilling) {
           // User has an active subscription, redirect to billing portal
@@ -488,7 +467,6 @@ function EmployerDashboardContent() {
       }
       
       if (data.sessionId) {
-        console.log('Redirecting to Stripe checkout:', data.sessionId)
         try {
           const { getStripe } = await import('@/lib/stripe-client')
           const stripe = await getStripe()
@@ -516,7 +494,6 @@ function EmployerDashboardContent() {
           }
         }
       } else if (data.url) {
-        console.log('Redirecting to URL:', data.url)
         window.location.href = data.url
       } else {
         console.error('No session ID or URL in response:', data)
@@ -629,16 +606,12 @@ function EmployerDashboardContent() {
   }
 
   const handleJobFeaturePurchase = async (jobId: number, featureType: string) => {
-    console.log('CLIENT: Feature purchase clicked!', { jobId, featureType, userId: user?.id })
-    
     if (!user?.id) {
-      console.log('CLIENT: No user ID, aborting')
         return
       }
     
     try {
       setIsLoading(true)
-      console.log('CLIENT: Calling API /api/purchase-job-feature')
       
       const response = await fetch('/api/purchase-job-feature', {
         method: 'POST',
@@ -652,12 +625,9 @@ function EmployerDashboardContent() {
         }),
       })
       
-      console.log('CLIENT: API response status:', response.status)
       const data = await response.json()
-      console.log('CLIENT: API response data:', data)
       
       if (data.sessionId) {
-        console.log('CLIENT: Got session ID, redirecting to Stripe')
         const { getStripe } = await import('@/lib/stripe-client')
         const stripe = await getStripe()
         if (stripe) {
@@ -675,7 +645,6 @@ function EmployerDashboardContent() {
           )
         }
       } else {
-        console.log('CLIENT: No session ID in response')
         alert('Error creating checkout session: ' + (data.error || 'Unknown error'))
       }
     } catch (error) {
@@ -692,36 +661,17 @@ function EmployerDashboardContent() {
     setShowFeatureModal(true)
   }
 
-  const loadUserCredits = async () => {
-    if (!user?.id) return
-    
-    try {
-      const response = await fetch(`/api/subscription-status?userId=${user.id}`)
-      const data = await response.json()
-      if (data.success) {
-        setUserCredits(data.credits || 0)
-      }
-    } catch (error) {
-      console.error('Error loading credits:', error)
-    }
-  }
-
-  // FIXED: Enhanced subscription loading with better error handling
   const loadSubscription = async () => {
     try {
       if (!user?.id) {
-        console.log('No user ID, skipping subscription load')
         return
       }
-      
-      console.log('Loading subscription for user:', user.id)
-      
+
       const response = await fetch(`/api/subscription-status?userId=${user.id}`)
       const data = await response.json()
-      
-      console.log('Subscription API response:', data)
-      
+
       if (data.success) {
+        setUserCredits(data.credits ?? 0)
         // Handle both subscription and single job purchase responses
         const subscriptionData = data.subscription ? {
           tier: data.subscription.plan_type || 'free',
@@ -742,11 +692,8 @@ function EmployerDashboardContent() {
           stripeSubscriptionId: null
         }
         
-        console.log('Setting subscription state:', subscriptionData.tier)
         setSubscription(subscriptionData)
-        console.log('Subscription state set:', subscriptionData)
       } else {
-        console.log('No active subscription found, setting free tier')
         setSubscription({ tier: 'free', credits: 0, activeJobs: 0, activeJobsLimit: 0, stripeSubscriptionId: null })
       }
     } catch (error) {
@@ -814,25 +761,10 @@ function EmployerDashboardContent() {
   }
 
   const filteredApplications = applications.filter((app: any) => {
-    const matchesJob = !selectedJobFilter || app.job_id === parseInt(selectedJobFilter) || app.job_id === selectedJobFilter
+    const matchesJob = !selectedJobFilter || String(app.job_id) === selectedJobFilter
     const matchesStatus = !statusFilter || app.status === statusFilter
     return matchesJob && matchesStatus
   })
-
-  // Debug logging (moved outside filter function)
-  if (applications.length > 0 && filteredApplications.length === 0) {
-    console.log('Filter Debug:', {
-      selectedJobFilter,
-      statusFilter,
-      totalApplications: applications.length,
-      filteredCount: filteredApplications.length,
-      sampleApp: applications[0] ? {
-        id: applications[0].id,
-        job_id: applications[0].job_id,
-        status: applications[0].status
-      } : null
-    })
-  }
 
   // useEffect hooks
   useEffect(() => {
@@ -860,67 +792,17 @@ function EmployerDashboardContent() {
 
   // FIXED: Main useEffect with better error handling and loading state management
   useEffect(() => {
-    console.log('Dashboard useEffect - user:', !!user, 'loading:', loading)
-    
     if (loading) {
-      console.log('Auth still loading, waiting...')
       return
     }
     
     if (!user) {
-      console.log('No user found, redirecting to login')
       router.replace('/auth/login')
       return
     }
     
-    console.log('User found, loading dashboard data')
     loadEmployerData()
   }, [user, loading, router])
-
-  // FIXED: Separate subscription check effect with better state management
-  useEffect(() => {
-    const checkSubscriptionStatus = async () => {
-      if (!user?.id) {
-        console.log('No user ID for subscription check')
-        return
-      }
-      
-      try {
-        console.log('Checking subscription status...')
-        const response = await fetch(`/api/check-subscription-status?userId=${user.id}`)
-        const data = await response.json()
-        
-        console.log('Subscription check response:', data)
-        
-        setSubscriptionCheck({
-          loading: false,
-          hasActiveSubscription: data.hasActiveSubscription,
-          currentPlan: data.currentPlan || 'free',
-          canPurchaseNew: data.canPurchaseNew
-        })
-
-        if (data.subscription) {
-          console.log('Updating subscription from check:', data.subscription.plan_type)
-          setSubscription({
-            tier: data.subscription.plan_type || 'free',
-            credits: data.subscription.credits || 0,
-            activeJobs: jobs.length || 0, // Use actual job count, not limit
-            activeJobsLimit: data.subscription?.active_jobs_limit || data.active_jobs_limit || 0, // Store limit separately
-            status: data.subscription.status,
-            currentPeriodEnd: data.subscription.current_period_end,
-            stripeSubscriptionId: data.subscription.stripe_subscription_id || null
-          })
-        }
-      } catch (error) {
-        console.error('Error checking subscription:', error)
-        setSubscriptionCheck(prev => ({ ...prev, loading: false }))
-      }
-    }
-
-    if (user?.id) {
-      checkSubscriptionStatus()
-    }
-  }, [user?.id])
 
   // Handle URL parameters for tab routing
   useEffect(() => {
@@ -929,30 +811,6 @@ function EmployerDashboardContent() {
       setActiveTab(tab)
     }
   }, [searchParams])
-
-  // Subscription update handler for SubscriptionManagement component
-  const handleSubscriptionUpdate = async () => {
-    if (!user?.id) return
-    
-    try {
-      const response = await fetch(`/api/subscription-status?userId=${user.id}`)
-      const data = await response.json()
-      
-      if (data.success && data.subscription) {
-        setSubscription({
-          tier: data.subscription.plan_type || 'free',
-          credits: data.credits || 0,
-          activeJobs: jobs.length || 0, // Use actual job count, not limit
-          activeJobsLimit: data.subscription?.active_jobs_limit || data.active_jobs_limit || 0, // Store limit separately
-          status: data.subscription.status,
-          currentPeriodEnd: data.subscription.current_period_end,
-          stripeSubscriptionId: data.subscription.stripe_subscription_id || null
-        })
-      }
-    } catch (error) {
-      console.error('Error updating subscription:', error)
-    }
-  }
 
   useEffect(() => {
     if (!autoRefresh || !user) return
@@ -967,27 +825,12 @@ function EmployerDashboardContent() {
   // FIXED: Enhanced data loading with better error handling
   const loadEmployerData = async () => {
     try {
-      console.log('Loading employer data...')
       setIsLoading(true)
       
-      // Load all data with individual error handling
-      const dataPromises = [
-        loadJobs().catch(err => console.error('Error loading jobs:', err)),
-        loadApplications().catch(err => console.error('Error loading applications:', err)),
-        loadAnalytics().catch(err => console.error('Error loading analytics:', err)),
-        loadProfile().catch(err => console.error('Error loading profile:', err)),
-        loadUserCredits().catch(err => console.error('Error loading credits:', err)),
-        loadSubscription().catch(err => console.error('Error loading subscription:', err))
-      ]
-      
-      // Wait for all promises to complete, even if some fail
-      await Promise.allSettled(dataPromises)
-      
-      console.log('Employer data loading completed')
-    } catch (error) {
-      console.error('Critical error loading employer data:', error)
+      await Promise.allSettled([
+        loadJobs(), loadApplications(), loadAnalytics(), loadProfile(), loadSubscription(),
+      ])
     } finally {
-      console.log('Setting isLoading to false')
       setIsLoading(false)
     }
   }
@@ -996,14 +839,11 @@ function EmployerDashboardContent() {
     if (!user) return
     
     try {
-      console.log('Loading jobs for employer:', user.id)
-      
       const response = await fetch(`/api/jobs?userId=${user.id}`)
       const data = await response.json()
       
       if (data.jobs) {
         setJobs(data.jobs)
-        console.log(`Loaded ${data.jobs.length} jobs`)
       } else {
         console.error('Failed to load jobs:', data.error)
       }
@@ -1016,33 +856,13 @@ function EmployerDashboardContent() {
     if (!user) return
     
     try {
-      console.log('Loading applications for employer:', user.id)
-      
       const response = await fetch(`/api/applications?employerId=${user.id}`)
       const data = await response.json()
       
       if (data.success) {
-        setApplications(data.applications)
-        console.log(`Loaded ${data.applications.length} applications`)
-        
-        // Debug: Log application statuses and current filters
-        console.log('Application statuses:', data.applications.map((app: any) => ({
-          id: app.id,
-          status: app.status,
-          name: `${app.first_name} ${app.last_name}`
-        })))
-        console.log('Current filters:', { selectedJobFilter, statusFilter })
-        
-        // Force reset filters to show all applications by default
-        console.log('Current statusFilter:', statusFilter)
-        if (statusFilter !== '') {
-          console.log('Resetting statusFilter from', statusFilter, 'to empty (show all)')
-          setStatusFilter('')
-        }
-        if (selectedJobFilter !== '') {
-          console.log('Resetting selectedJobFilter from', selectedJobFilter, 'to empty (show all)')
-          setSelectedJobFilter('')
-        }
+        setApplications(data.applications.map((application: { status: string }) =>
+          application.status === 'pending' ? { ...application, status: 'submitted' } : application
+        ))
       } else {
         console.error('Failed to load applications:', data.error)
       }
@@ -1059,11 +879,7 @@ function EmployerDashboardContent() {
       const data = await response.json()
       
       if (data.success) {
-        console.log('Raw analytics data:', data.analytics)
         setAnalytics(data.analytics)
-        console.log('Loaded analytics data')
-      } else {
-        console.log('Analytics API returned:', data)
       }
     } catch (error) {
       console.error('Error loading analytics:', error)
@@ -1100,10 +916,6 @@ function EmployerDashboardContent() {
     } catch (error) {
       console.error('Error loading profile:', error)
     }
-  }
-
-  const getNewApplicationsCount = () => {
-    return applications.filter((app: any) => app.status === 'submitted').length
   }
 
   const submitJob = async (e: React.FormEvent) => {
@@ -1176,9 +988,7 @@ function EmployerDashboardContent() {
   const updateApplicationStatus = async (applicationId: number, newStatus: string) => {
     if (!user?.id || updatingApplication) return
     setUpdatingApplication(true)
-    
-    console.log('Updating application status:', { applicationId, newStatus, userId: user.id })
-    
+
     try {
       const response = await fetch('/api/applications', {
         method: 'PUT',
@@ -1191,33 +1001,14 @@ function EmployerDashboardContent() {
           userId: user.id
         }),
       })
-      
-      console.log('Response status:', response.status, response.statusText)
-      
+
       if (response.ok) {
-        const result = await response.json()
-        console.log('Update successful:', result)
         setApplications(previous => previous.map(application =>
           application.id === applicationId ? { ...application, status: newStatus } : application
         ))
         setSelectedApplication((previous: any) =>
           previous?.id === applicationId ? { ...previous, status: newStatus } : previous
         )
-        
-        // Send status update email
-        try {
-          await fetch('/api/send-status-update', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              applicationId,
-              newStatus
-            })
-          })
-          console.log('Status update email sent')
-        } catch (emailError) {
-          console.error('Status update email failed:', emailError)
-        }
         
         await loadApplications()
         alert('Application status updated successfully!')
@@ -1705,7 +1496,6 @@ function EmployerDashboardContent() {
                       onClick={() => {
                         setSelectedJobFilter('')
                         setStatusFilter('')
-                        console.log('Filters reset to show all applications')
                       }}
                       className="min-h-11 text-sm bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded"
                     >
@@ -2075,7 +1865,7 @@ function EmployerDashboardContent() {
                   stripe_subscription_id: subscription.stripeSubscriptionId,
                   price: subscription.price || 0
                 }}
-                onSubscriptionUpdate={handleSubscriptionUpdate}
+                onSubscriptionUpdate={loadSubscription}
               />
 
               {/* Subscription Plans Section */}
@@ -2655,7 +2445,6 @@ function EmployerDashboardContent() {
                   />
                 </div>
 
-
                 {jobFormError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{jobFormError}</p>}
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
@@ -2975,7 +2764,6 @@ function EmployerDashboardContent() {
             </div>
           </DashboardDialog>
         )}
-
 
         {/* Feature Purchase Modal */}
         {showFeatureModal && selectedJobForFeature && (

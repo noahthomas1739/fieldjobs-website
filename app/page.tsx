@@ -401,7 +401,7 @@ export default function HomePage() {
         : await fetch('/api/saved-jobs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId, jobId: job.id, jobData: job }),
+          body: JSON.stringify({ userId, jobId: job.id }),
         })
       if (!response.ok) {
         const data = await response.json().catch(() => ({}))
@@ -431,10 +431,6 @@ export default function HomePage() {
       userId,
       jobId: selectedJob.id,
       isExternal: selectedJob.isExternal || false,
-      externalUrl: selectedJob.externalUrl || null,
-      externalSource: selectedJob.source || null,
-      jobTitle: selectedJob.title,
-      company: selectedJob.company,
     } : { ...form, userId }
 
     submittingRef.current = true

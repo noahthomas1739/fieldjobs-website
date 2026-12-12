@@ -3,7 +3,7 @@
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
+import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import { AuthPanel, authError, authInput, authLink, authPrimary, authSecondary } from '../auth-ui'
 
 import { sanitizeReturnTo, withReturnTo } from '../return-to'
@@ -13,7 +13,7 @@ function ForgotPasswordContent() {
   const [loading, setLoading] = useState(false)
   const [sentEmail, setSentEmail] = useState('')
   const [error, setError] = useState('')
-  const supabase = createClientComponentClient()
+  const supabase = createSupabaseBrowserClient()
   const returnTo = sanitizeReturnTo(useSearchParams().get('returnTo'))
 
   async function handleSubmit(event) {

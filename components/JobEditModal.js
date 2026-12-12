@@ -12,9 +12,6 @@ const JobEditModal = ({ job, isOpen, onClose, onJobUpdated, user }) => {
   // Initialize form data when job changes
   useEffect(() => {
     if (job) {
-      console.log('JobEditModal received job:', job)
-      console.log('Available job fields:', Object.keys(job))
-      
 setFormData({
   title: job.title || '',
   company: job.company || '',
@@ -34,14 +31,6 @@ setFormData({
   status: job.status || 'active'
 })
       setIsDirty(false)
-      
-      console.log('Form data populated:', {
-        title: job.title,
-        company: job.company,
-        region: job.region,
-        primaryIndustry: job.primary_industry || job.primaryIndustry,
-        hourlyRate: job.hourly_rate || job.hourlyRate
-      })
     }
   }, [job])
 
@@ -64,13 +53,7 @@ setFormData({
 
     try {
       setIsLoading(true)
-      
-      console.log('Submitting job update:', {
-        jobId: job.id,
-        userId: user.id,
-        formData: formData
-      })
-      
+
       const response = await fetch('/api/jobs/edit', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -81,14 +64,9 @@ setFormData({
         })
       })
 
-      console.log('API response status:', response.status)
-      
       const data = await response.json()
-      console.log('API response data:', data)
       
       if (data.success) {
-        console.log('Job update successful, closing modal...')
-        
         // Update the parent component with the new job data
         if (onJobUpdated && data.job) {
           onJobUpdated(data.job)
@@ -100,8 +78,6 @@ setFormData({
         
         // Show success message
         alert('Job updated.')
-        
-        console.log('Modal should be closed now')
       } else {
         console.error('API returned error:', data)
         alert(`Error updating job: ${data.error || 'Unknown error'}${data.details ? '\nDetails: ' + data.details : ''}`)
@@ -131,8 +107,6 @@ setFormData({
       const data = await response.json()
       
       if (data.success) {
-        console.log('Status change successful')
-        
         // Update the form data to reflect the new status
         setFormData(prev => ({ ...prev, status: newStatus }))
         setIsDirty(false)
@@ -156,17 +130,13 @@ setFormData({
   }
 
   const handleClose = () => {
-    console.log('Attempting to close modal, isDirty:', isDirty)
-    
     if (isDirty) {
       const confirmClose = window.confirm('You have unsaved changes. Are you sure you want to close?')
       if (!confirmClose) {
-        console.log('User cancelled modal close')
         return
       }
     }
     
-    console.log('Closing modal and resetting state')
     setIsDirty(false)
     onClose()
   }

@@ -36,18 +36,13 @@ const nextConfig = {
   
   // Image optimization
   images: {
-    domains: ['field-jobs.co'],
+    remotePatterns: [{ protocol: 'https', hostname: 'field-jobs.co' }],
     formats: ['image/webp', 'image/avif'],
   },
   
   // Enable experimental features for better performance
   experimental: {
     optimizePackageImports: ['@supabase/supabase-js'],
-  },
-  
-  // Environment variables validation
-  env: {
-    CUSTOM_KEY: process.env.CUSTOM_KEY,
   },
 }
 

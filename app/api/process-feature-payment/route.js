@@ -1,15 +1,9 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import Stripe from 'stripe'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { billingStripe as stripe } from '@/lib/stripe-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { sessionId } = await request.json()
 
@@ -31,7 +25,8 @@ export async function POST(request) {
       return Response.json({ error: 'Invalid session metadata' }, { status: 400 })
     }
 
-    console.log(`Processing feature payment: ${featureType} for job ${jobId}`)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Calculate expiration date (30 days from now)
     const expirationDate = new Date()
@@ -81,14 +76,11 @@ export async function POST(request) {
       // Don't fail the request if this fails, job is already updated
     }
 
-    console.log(`✅ Successfully applied ${featureType} to job: ${updatedJob.title}`)
-
     return Response.json({ 
       success: true, 
       message: `${featureType} feature applied successfully!`,
       job: updatedJob
     })
-
   } catch (error) {
     console.error('Error processing feature payment:', error)
     return Response.json({ 

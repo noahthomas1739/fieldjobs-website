@@ -6,8 +6,6 @@
 const config = require('./config');
 const { createClient } = require('@supabase/supabase-js');
 
-const supabase = createClient(config.supabase.url, config.supabase.serviceKey);
-
 const APOLLO_LIMIT = config.emailServices.apollo?.monthlyLimit || 50;
 const SNOV_LIMIT   = config.emailServices.snov.monthlyLimit;
 const HUNTER_LIMIT = config.emailServices.hunter.monthlyLimit;
@@ -28,7 +26,7 @@ function startOfMonth() {
   return d;
 }
 
-async function getQuotaUsage() {
+async function getQuotaUsage(supabase) {
   const monthStart = startOfMonth().toISOString();
   const { data, error } = await supabase
     .from('email_service_usage')
@@ -44,7 +42,7 @@ async function getQuotaUsage() {
   return usage;
 }
 
-async function getLeadCounts() {
+async function getLeadCounts(supabase) {
   const { data, error } = await supabase.from('leads').select('status, created_at');
   if (error) throw new Error(`leads: ${error.message}`);
 
@@ -62,7 +60,7 @@ async function getLeadCounts() {
   return { total, byStatus, newThisWeek };
 }
 
-async function getRecentRuns(scriptName, limit = 10) {
+async function getRecentRuns(supabase, scriptName, limit = 10) {
   const { data, error } = await supabase
     .from('automation_runs')
     .select('started_at, completed_at, status, results, error_message')
@@ -126,6 +124,7 @@ function printReport({ usage, leads, runs, configStatus, issues }) {
 }
 
 async function runHealthCheck(options) {
+  const supabase = createClient(config.supabase.url, config.supabase.serviceKey);
   const issues = [];
 
   const configStatus = checkConfig();
@@ -135,7 +134,7 @@ async function runHealthCheck(options) {
     issues.push('Snov not configured — pipeline capped at 25 leads/month (Hunter only)');
   }
 
-  const usage = await getQuotaUsage();
+  const usage = await getQuotaUsage(supabase);
   const apolloUsed = usage.apollo || 0;
   const snovUsed   = usage.snov   || 0;
   const hunterUsed = usage.hunter || 0;
@@ -154,8 +153,8 @@ async function runHealthCheck(options) {
     issues.push('Snov not configured — missing 50 free lookups/month (set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET)');
   }
 
-  const leads = await getLeadCounts();
-  const runs = await getRecentRuns('lead-generator', 10);
+  const leads = await getLeadCounts(supabase);
+  const runs = await getRecentRuns(supabase, 'lead-generator', 10);
 
   if (options.weekly && leads.newThisWeek === 0) {
     issues.push('No new leads created in the last 7 days');
@@ -202,11 +201,14 @@ if (require.main === module) {
 }
 
 async function getLeadGenStats() {
+  const supabase = createClient(config.supabase.url, config.supabase.serviceKey);
   const configStatus = checkConfig();
-  const usage = await getQuotaUsage();
-  const leads = await getLeadCounts();
-  const runs = await getRecentRuns('lead-generator', 10);
-  const outreachRuns = await getRecentRuns('email-outreach', 5);
+  const [usage, leads, runs, outreachRuns] = await Promise.all([
+    getQuotaUsage(supabase),
+    getLeadCounts(supabase),
+    getRecentRuns(supabase, 'lead-generator', 10),
+    getRecentRuns(supabase, 'email-outreach', 5),
+  ]);
 
   const hunterUsed = usage.hunter || 0;
   const snovUsed = usage.snov || 0;

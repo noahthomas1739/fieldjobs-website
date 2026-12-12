@@ -1,16 +1,13 @@
+import { normalizeJobType } from '@/lib/jobs'
 import { createSupabaseRouteClient } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 import { NextResponse } from 'next/server'
-
 
 export async function POST(request) {
   try {
     const supabase = await createSupabaseRouteClient()
 
-    console.log('🚀 Free job creation started')
-    
     const body = await request.json()
-    console.log('📝 Request body:', JSON.stringify(body, null, 2))
     
     const { userId, jobData } = body
 
@@ -34,37 +31,16 @@ export async function POST(request) {
       }, { status: 400 })
     }
 
-    console.log('✅ Input validation passed')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in required' }, { status: 401 })
+    if (user.id !== userId) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+    await ensureProfileRow(supabase, user)
 
-    // Defensive fix for the "profiles row missing" bug - make sure this user
-    // has a profiles row before checking eligibility below (see
-    // lib/profile.js for the root-cause writeup).
-    try {
-      const { data: { user: sessionUser } } = await supabase.auth.getUser()
-      if (sessionUser?.id === userId) {
-        await ensureProfileRow(supabase, sessionUser)
-      }
-    } catch (err) {
-      console.log('⚠️ Could not verify/create profiles row ahead of eligibility check:', err?.message)
-    }
-
-    // Check user eligibility
-    console.log('🔍 Checking user eligibility...')
-    let { data: profile, error: profileError } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('has_used_free_job, id')
+      .select('has_used_free_job')
       .eq('id', userId)
       .single()
-
-    if (profileError?.code === 'PGRST116') {
-      console.log('⚠️ No profiles row found for', userId, '- creating one before giving up')
-      await ensureProfileRow(supabase, { id: userId, email: null })
-      ;({ data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('has_used_free_job, id')
-        .eq('id', userId)
-        .single())
-    }
 
     if (profileError) {
       console.error('❌ Profile lookup error:', profileError)
@@ -74,8 +50,6 @@ export async function POST(request) {
       }, { status: 404 })
     }
 
-    console.log('👤 Profile found:', profile)
-
     if (profile.has_used_free_job) {
       console.error('❌ User already used free job')
       return NextResponse.json({ 
@@ -83,75 +57,8 @@ export async function POST(request) {
       }, { status: 403 })
     }
 
-    console.log('✅ User is eligible for free job')
-
     const expirationDate = new Date()
     expirationDate.setDate(expirationDate.getDate() + 90)
-    console.log('📅 Expiration date:', expirationDate.toISOString())
-
-    // Helper function to get valid job type
-    const getValidJobType = (inputJobType) => {
-      const validJobTypes = ['in-house', 'project-hire']
-      
-      if (!inputJobType) return 'in-house'
-      
-      const lowerInput = inputJobType.toLowerCase()
-      
-      if (validJobTypes.includes(lowerInput)) {
-        return lowerInput
-      }
-      
-      const mappings = {
-        'full time': 'in-house',
-        'full-time': 'in-house', 
-        'fulltime': 'in-house',
-        'permanent': 'in-house',
-        'employee': 'in-house',
-        'staff': 'in-house',
-        'contract': 'project-hire',
-        'contractor': 'project-hire',
-        'freelance': 'project-hire',
-        'project': 'project-hire',
-        'temp': 'project-hire',
-        'temporary': 'project-hire',
-        'part time': 'project-hire',
-        'part-time': 'project-hire'
-      }
-      
-      return mappings[lowerInput] || 'in-house'
-    }
-
-    // Helper function to get valid payment type (based on your database constraint)
-    const getValidPaymentType = (inputPaymentType) => {
-      // Your database only allows these pricing model values
-      const validPaymentTypes = ['free', 'single', 'sub']
-      
-      if (!inputPaymentType) return 'single' // Default fallback for regular jobs
-      
-      const lowerInput = inputPaymentType.toLowerCase()
-      
-      // Direct match
-      if (validPaymentTypes.includes(lowerInput)) {
-        return lowerInput
-      }
-      
-      // For free jobs, always use 'free'
-      // For regular paid jobs, use 'single' (one-time payment)
-      // For subscription-based jobs, use 'sub'
-      const mappings = {
-        'free': 'free',
-        'single': 'single',
-        'sub': 'sub',
-        'subscription': 'sub',
-        'one-time': 'single',
-        'onetime': 'single',
-        'once': 'single',
-        'pay-per-post': 'single',
-        'per-post': 'single'
-      }
-      
-      return mappings[lowerInput] || 'single' // Default to single payment
-    }
 
     // Prepare job data with multiple fallback attempts
     const baseJobData = {
@@ -180,7 +87,7 @@ export async function POST(request) {
     // Multiple attempts with different valid values
     const attemptConfigurations = [
       {
-        job_type: getValidJobType(jobData.job_type || jobData.jobType),
+        job_type: normalizeJobType(jobData.job_type || jobData.jobType, 'in-house'),
         payment_type: 'free' // Since this is a free job, use 'free' payment type
       },
       {
@@ -207,8 +114,6 @@ export async function POST(request) {
     for (let i = 0; i < attemptConfigurations.length; i++) {
       const config = attemptConfigurations[i]
       const jobInsertData = { ...baseJobData, ...config }
-      
-      console.log(`💼 Attempt ${i + 1}: Creating job with data:`, JSON.stringify(jobInsertData, null, 2))
 
       const { data: job, error: jobError } = await supabase
         .from('jobs')
@@ -222,7 +127,6 @@ export async function POST(request) {
         
         // If this is a constraint error, continue to next attempt
         if (jobError.code === '23514') {
-          console.log(`🔄 Constraint error, trying next configuration...`)
           continue
         } else {
           // If it's not a constraint error, this is a different problem
@@ -233,7 +137,6 @@ export async function POST(request) {
           }, { status: 500 })
         }
       } else {
-        console.log(`✅ Job created successfully on attempt ${i + 1}:`, job)
         finalJob = job
         break
       }
@@ -257,11 +160,7 @@ export async function POST(request) {
 
     if (updateError) {
       console.error('⚠️ Profile update error (job still created):', updateError)
-    } else {
-      console.log('✅ User profile updated')
     }
-
-    console.log('🎉 Free job creation completed successfully')
 
     return NextResponse.json({
       success: true,
@@ -269,7 +168,6 @@ export async function POST(request) {
       expiresAt: expirationDate.toISOString(),
       message: 'Congratulations! Your first job is now posted FREE for 90 days!'
     })
-
   } catch (error) {
     console.error('💥 Unexpected error in free job creation:', error)
     return NextResponse.json({ 

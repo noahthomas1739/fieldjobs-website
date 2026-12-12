@@ -1,11 +1,6 @@
-// /app/api/sync-subscription/route.js
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-import Stripe from 'stripe'
-
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { billingStripe as stripe } from '@/lib/stripe-server'
 
 // Enhanced plan limits function
 function getPlanLimits(planType) {
@@ -39,10 +34,7 @@ function getPlanTypeFromPriceId(priceId) {
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
     const { userId } = await request.json()
     
@@ -50,7 +42,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'User ID is required' }, { status: 400 })
     }
 
-    console.log('🔍 Starting sync for user:', userId)
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Step 1: Get user's customer ID from database
     const { data: existingSubscriptions } = await supabase
@@ -64,93 +57,24 @@ export async function POST(request) {
       stripeCustomerId = existingSubscriptions[0].stripe_customer_id
     }
 
-    console.log('🔍 Found existing customer ID:', stripeCustomerId)
-
-    // Step 2: If no customer ID in database, try to find customer by user metadata
     if (!stripeCustomerId) {
-      console.log('🔍 No customer ID in database, searching Stripe customers...')
-      
-      // Search for customers - you might need to search by email or other metadata
-      const customers = await stripe.customers.list({
-        limit: 100,
-        expand: ['data.subscriptions']
-      })
-      
-      console.log('📊 Found', customers.data.length, 'total customers in Stripe')
-      
-      // For now, let's look at ALL customers and their subscriptions to debug
-      for (const customer of customers.data) {
-        if (customer.subscriptions.data.length > 0) {
-          console.log('👤 Customer:', customer.id, 'has', customer.subscriptions.data.length, 'subscriptions')
-          for (const sub of customer.subscriptions.data) {
-            console.log('  📋 Subscription:', sub.id, 'Status:', sub.status, 'Price:', sub.items.data[0]?.price?.id)
-          }
-        }
-      }
+      return NextResponse.json({ success: false, error: 'No customer ID found for user' })
     }
 
-    // Step 3: Get active subscriptions for this customer
-    let activeSubscriptions = []
-    
-    if (stripeCustomerId) {
-      console.log('🔍 Fetching subscriptions for customer:', stripeCustomerId)
-      
-      const subscriptions = await stripe.subscriptions.list({
-        customer: stripeCustomerId,
-        status: 'active',
-        expand: ['data.items.data.price']
-      })
-      
-      activeSubscriptions = subscriptions.data
-      console.log('📊 Found', activeSubscriptions.length, 'active subscriptions for customer')
-    } else {
-      console.log('⚠️ No customer ID found, cannot fetch subscriptions')
-      
-      // Alternative: Show all active subscriptions in your account for debugging
-      const allSubscriptions = await stripe.subscriptions.list({
-        status: 'active',
-        limit: 10,
-        expand: ['data.items.data.price', 'data.customer']
-      })
-      
-      console.log('🔍 DEBUG: All active subscriptions in your Stripe account:')
-      for (const sub of allSubscriptions.data) {
-        console.log('  📋 Sub:', sub.id, 'Customer:', sub.customer, 'Price:', sub.items.data[0]?.price?.id)
-      }
-      
-      return NextResponse.json({
-        success: false,
-        error: 'No customer ID found for user',
-        debug: {
-          totalActiveSubscriptions: allSubscriptions.data.length,
-          subscriptions: allSubscriptions.data.map(sub => ({
-            id: sub.id,
-            customer: sub.customer,
-            status: sub.status,
-            priceId: sub.items.data[0]?.price?.id
-          }))
-        }
-      })
-    }
+    const { data: activeSubscriptions } = await stripe.subscriptions.list({
+      customer: stripeCustomerId,
+      status: 'active',
+      expand: ['data.items.data.price'],
+    })
 
-    // Step 4: Sync each active subscription
     let syncedCount = 0
     const syncResults = []
 
     for (const stripeSubscription of activeSubscriptions) {
       try {
-        console.log('🔄 Processing subscription:', stripeSubscription.id)
-        
         const priceId = stripeSubscription.items.data[0].price.id
         const planType = getPlanTypeFromPriceId(priceId)
         const planLimits = getPlanLimits(planType)
-        
-        console.log('📋 Subscription details:', {
-          id: stripeSubscription.id,
-          priceId,
-          planType,
-          status: stripeSubscription.status
-        })
 
         // Check if subscription already exists in database
         const { data: existingSub } = await supabase
@@ -160,7 +84,6 @@ export async function POST(request) {
           .single()
 
         if (existingSub) {
-          console.log('✅ Subscription already exists in database:', existingSub.id)
           syncResults.push({ 
             subscriptionId: stripeSubscription.id, 
             action: 'already_exists',
@@ -196,7 +119,6 @@ export async function POST(request) {
             error: insertError.message 
           })
         } else {
-          console.log('✅ Created subscription in database:', newSubscription.id)
           syncedCount++
           syncResults.push({ 
             subscriptionId: stripeSubscription.id, 
@@ -205,7 +127,6 @@ export async function POST(request) {
             dbId: newSubscription.id
           })
         }
-
       } catch (error) {
         console.error('❌ Error processing subscription:', stripeSubscription.id, error)
         syncResults.push({ 
@@ -216,21 +137,13 @@ export async function POST(request) {
       }
     }
 
-    console.log('🎯 Sync completed:', { syncedCount, totalProcessed: activeSubscriptions.length })
-
     return NextResponse.json({
       success: true,
       message: `Synced ${syncedCount} subscriptions from Stripe`,
       syncedSubscriptions: syncedCount,
       totalFound: activeSubscriptions.length,
       results: syncResults,
-      debug: {
-        userId,
-        stripeCustomerId,
-        foundActiveSubscriptions: activeSubscriptions.length
-      }
     })
-
   } catch (error) {
     console.error('❌ Sync error:', error)
     return NextResponse.json({

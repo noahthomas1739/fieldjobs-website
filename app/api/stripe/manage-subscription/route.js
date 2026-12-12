@@ -1,37 +1,20 @@
-// app/api/stripe/manage-subscription/route.js
 import { NextResponse } from 'next/server'
-import Stripe from 'stripe'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder')
-
-// Safely convert a Unix seconds timestamp to ISO string, or return null
-function toIsoFromUnixSeconds(unixSeconds) {
-  try {
-    if (unixSeconds === undefined || unixSeconds === null) return null
-    const date = new Date(unixSeconds * 1000)
-    if (isNaN(date.getTime())) return null
-    return date.toISOString()
-  } catch (err) {
-    return null
-  }
-}
+import { billingStripe as stripe, toIsoFromUnixSeconds } from '@/lib/stripe-server'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
 
-    const { action, userId, newPriceId, newPlanType, subscriptionId } = await request.json()
-    
-    console.log('🔧 Managing subscription:', { action, userId, newPriceId, newPlanType, subscriptionId })
+    const { action, userId, newPriceId, newPlanType } = await request.json()
 
     // Validate required parameters
     if (!userId) {
       return NextResponse.json({ error: 'User ID is required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     // Handle billing portal action separately (doesn't need subscription validation)
     if (action === 'get_billing_portal') {
@@ -40,7 +23,7 @@ export async function POST(request) {
 
     // Handle billing history action separately (doesn't need subscription validation)
     if (action === 'get_billing_history') {
-      return await getBillingHistory(userId)
+      return await getBillingHistory(supabase, userId)
     }
 
     // ROBUST: Get and validate user's subscription
@@ -53,13 +36,6 @@ export async function POST(request) {
         message: 'Please create a new subscription to continue.'
       }, { status: 404 })
     }
-
-    console.log('📊 Valid subscription found:', {
-      id: validSubscription.id,
-      stripeId: validSubscription.stripe_subscription_id,
-      planType: validSubscription.plan_type,
-      status: validSubscription.status
-    })
 
     switch (action) {
       case 'upgrade_immediate':
@@ -77,13 +53,9 @@ export async function POST(request) {
       case 'cancel_scheduled_change':
         return await cancelScheduledChange(supabase, validSubscription)
       
-      case 'get_billing_history':
-        return await getBillingHistory(userId)
-      
       default:
         return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
     }
-
   } catch (error) {
     console.error('❌ Subscription management error:', error)
     return NextResponse.json(
@@ -102,8 +74,6 @@ export async function POST(request) {
  * This function ensures we have a valid, active subscription that exists in both DB and Stripe
  */
 async function getValidUserSubscription(supabase, userId) {
-  console.log('🔍 Finding valid subscription for user:', userId)
-  
   // Get all subscriptions for user, ordered by most recent
   const { data: subscriptions, error } = await supabase
     .from('subscriptions')
@@ -117,60 +87,31 @@ async function getValidUserSubscription(supabase, userId) {
   }
 
   if (!subscriptions || subscriptions.length === 0) {
-    console.log('❌ No subscriptions found in database')
     return null
   }
 
-  console.log(`📊 Found ${subscriptions.length} subscription(s) in database:`)
-  subscriptions.forEach((sub, index) => {
-    console.log(`  ${index + 1}. ID: ${sub.id}, Stripe: ${sub.stripe_subscription_id}, Status: ${sub.status}, Plan: ${sub.plan_type}`)
-  })
-
   // Check each subscription to find a valid one
   for (const subscription of subscriptions) {
-    console.log(`\n🔍 Validating subscription ${subscription.id}:`)
-    console.log(`  - Stripe ID: ${subscription.stripe_subscription_id}`)
-    console.log(`  - DB Status: ${subscription.status}`)
-    console.log(`  - Plan Type: ${subscription.plan_type}`)
-    console.log(`  - Created: ${subscription.created_at}`)
-
     // Skip if no Stripe subscription ID
     if (!subscription.stripe_subscription_id) {
-      console.log('⚠️ Skipping - no Stripe subscription ID')
       continue
     }
 
     // ENHANCED: Validate with Stripe with detailed logging
     try {
-      console.log(`🔗 Calling Stripe API for subscription: ${subscription.stripe_subscription_id}`)
       const stripeSubscription = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id)
       
-      console.log('✅ Stripe API response successful:')
-      console.log(`  - Stripe Status: ${stripeSubscription.status}`)
-      console.log(`  - Customer: ${stripeSubscription.customer}`)
-      {
-        const item = stripeSubscription.items?.data?.[0]
-        const startIso = toIsoFromUnixSeconds(item?.current_period_start)
-        const endIso = toIsoFromUnixSeconds(item?.current_period_end)
-        console.log(`  - Current Period: ${startIso || 'unknown'} to ${endIso || 'unknown'}`)
-      }
-      console.log(`  - Items: ${stripeSubscription.items?.data?.length || 0}`)
-
       // Sync database status with Stripe if needed
       await syncSubscriptionStatus(supabase, subscription, stripeSubscription)
 
       // RELAXED: Accept more subscription statuses for testing
       const validStatuses = ['active', 'trialing', 'past_due', 'unpaid']
       if (validStatuses.includes(stripeSubscription.status)) {
-        console.log('✅ Found valid subscription with status:', stripeSubscription.status)
         return {
           ...subscription,
           stripeData: stripeSubscription
         }
-      } else {
-        console.log(`⚠️ Subscription ${stripeSubscription.id} status "${stripeSubscription.status}" not in valid statuses: ${validStatuses.join(', ')}`)
       }
-
     } catch (stripeError) {
       console.error(`❌ Stripe validation failed for ${subscription.stripe_subscription_id}:`)
       console.error(`  - Error Type: ${stripeError.type}`)
@@ -179,14 +120,11 @@ async function getValidUserSubscription(supabase, userId) {
       
       // Mark invalid subscriptions
       if (stripeError.message.includes('No such subscription')) {
-        console.log(`🗑️ Marking subscription as invalid due to Stripe error`)
         await markSubscriptionAsInvalid(supabase, subscription.id)
       }
       continue
     }
   }
-
-  console.log('❌ No valid active subscriptions found after checking all records')
 
   return null
 }
@@ -199,8 +137,6 @@ async function syncSubscriptionStatus(supabase, dbSubscription, stripeSubscripti
   const stripeStatus = stripeSubscription.status
   
   if (dbStatus !== stripeStatus) {
-    console.log(`🔄 Syncing status: DB="${dbStatus}" -> Stripe="${stripeStatus}"`)
-    
     const updateData = {
       status: stripeStatus === 'canceled' ? 'cancelled' : stripeStatus,
       current_period_start: toIsoFromUnixSeconds(stripeSubscription.current_period_start),
@@ -227,8 +163,6 @@ async function syncSubscriptionStatus(supabase, dbSubscription, stripeSubscripti
     
     if (error) {
       console.error('⚠️ Failed to sync status:', error)
-    } else {
-      console.log('✅ Status synced successfully')
     }
   }
 }
@@ -237,8 +171,6 @@ async function syncSubscriptionStatus(supabase, dbSubscription, stripeSubscripti
  * ROBUST: Mark invalid subscriptions to prevent future issues
  */
 async function markSubscriptionAsInvalid(supabase, subscriptionId) {
-  console.log(`🗑️ Marking subscription ${subscriptionId} as invalid`)
-  
   // Use 'cancelled' instead of 'invalid' since database constraint doesn't allow 'invalid'
   const { error } = await supabase
     .from('subscriptions')
@@ -251,8 +183,6 @@ async function markSubscriptionAsInvalid(supabase, subscriptionId) {
   
   if (error) {
     console.error('⚠️ Failed to mark as invalid:', error)
-  } else {
-    console.log('✅ Marked subscription as cancelled (invalid)')
   }
 }
 
@@ -261,8 +191,6 @@ async function markSubscriptionAsInvalid(supabase, subscriptionId) {
  */
 async function upgradeSubscriptionImmediate(supabase, validSubscription, newPriceId, newPlanType) {
   try {
-    console.log('⬆️ Starting immediate upgrade...')
-    
     const stripeSubscription = validSubscription.stripeData
     
     // Double-check subscription is upgradeable
@@ -279,7 +207,6 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
       throw new Error('Missing price ID or plan type')
     }
 
-    console.log('💰 Updating Stripe subscription...')
     const updatedSubscription = await stripe.subscriptions.update(
       stripeSubscription.id,
       {
@@ -291,8 +218,6 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
         billing_cycle_anchor: 'unchanged'
       }
     )
-
-    console.log('✅ Stripe subscription updated successfully')
 
     // Get plan details and update database
     const planDetails = getPlanDetails(newPlanType)
@@ -325,7 +250,6 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
       message: `Successfully upgraded to ${planDetails.planType} plan!`,
       newPlan: planDetails
     })
-
   } catch (error) {
     console.error('❌ Upgrade error:', error)
     return NextResponse.json({ 
@@ -342,8 +266,6 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
  */
 async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPriceId, newPlanType) {
   try {
-    console.log('⬇️ Starting end-cycle downgrade with Stripe scheduling...')
-    
     const stripeSubscription = validSubscription.stripeData
     
     // Validate subscription is downgradeable
@@ -353,7 +275,6 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
 
     // Check if subscription already has a schedule
     if (stripeSubscription.schedule) {
-      console.log('⚠️ Subscription already has a schedule:', stripeSubscription.schedule)
       return NextResponse.json({
         success: false,
         error: 'Change already scheduled',
@@ -384,16 +305,14 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
     const { data: activeJobs, error: jobsError } = await supabase
       .from('jobs')
       .select('id, title')
-      .eq('user_id', validSubscription.user_id)
+      .eq('employer_id', validSubscription.user_id)
       .eq('active', true)
       .neq('status', 'deleted')
     
     if (!jobsError && activeJobs) {
       const activeJobCount = activeJobs.length
       const newJobLimit = planDetails.jobLimit
-      
-      console.log(`📊 Job slots check: ${activeJobCount} active jobs, new limit: ${newJobLimit}`)
-      
+
       if (activeJobCount > newJobLimit) {
         const excessJobs = activeJobCount - newJobLimit
         return NextResponse.json({
@@ -410,34 +329,26 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
     
     // Get period end from subscription
     const periodEnd = stripeSubscription.current_period_end || stripeSubscription.items?.data?.[0]?.current_period_end
-    console.log('📅 Current period end:', periodEnd)
     
     if (!periodEnd) {
       throw new Error('Unable to determine billing period end date from Stripe.')
     }
 
     const effectiveDate = toIsoFromUnixSeconds(periodEnd)
-    console.log('📅 Effective date for downgrade:', effectiveDate)
 
     // Create a Stripe Subscription Schedule from the existing subscription
     // This is the proper way to schedule future subscription changes
-    console.log('📆 Creating Stripe Subscription Schedule...')
     
     const schedule = await stripe.subscriptionSchedules.create({
       from_subscription: stripeSubscription.id
     })
-    
-    console.log('✅ Schedule created:', schedule.id)
-    console.log('📊 Current phases:', schedule.phases.length)
 
     // Now update the schedule with two phases:
     // Phase 1: Current plan until period end (already set by from_subscription)
     // Phase 2: New plan starting at period end
     
     const currentPhase = schedule.phases[0]
-    
-    console.log('🔄 Updating schedule with downgrade phase...')
-    
+
     const updatedSchedule = await stripe.subscriptionSchedules.update(schedule.id, {
       end_behavior: 'release', // After phases complete, convert back to regular subscription
       phases: [
@@ -463,9 +374,6 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
         }
       ]
     })
-
-    console.log('✅ Schedule updated successfully:', updatedSchedule.id)
-    console.log('📊 Updated phases:', updatedSchedule.phases.length)
 
     // Store the scheduled change in our database for reference
     const { error: scheduleError } = await supabase
@@ -498,7 +406,6 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
       stripeScheduleId: updatedSchedule.id,
       newPlan: planDetails
     })
-
   } catch (error) {
     console.error('❌ Downgrade error:', error)
     return NextResponse.json({ 
@@ -514,8 +421,6 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
  */
 async function cancelScheduledChange(supabase, validSubscription) {
   try {
-    console.log('🔄 Canceling scheduled change...')
-    
     const stripeSubscription = validSubscription.stripeData
     
     // Check if there's a schedule attached to this subscription
@@ -552,13 +457,10 @@ async function cancelScheduledChange(supabase, validSubscription) {
     }
     
     // Cancel the Stripe schedule
-    console.log('📆 Releasing Stripe schedule:', stripeSubscription.schedule)
     
     // Release the schedule - this removes the scheduled change but keeps the current subscription
     await stripe.subscriptionSchedules.release(stripeSubscription.schedule)
-    
-    console.log('✅ Stripe schedule released')
-    
+
     // Update our database
     await supabase
       .from('subscription_schedule_changes')
@@ -572,7 +474,6 @@ async function cancelScheduledChange(supabase, validSubscription) {
       success: true,
       message: 'Scheduled plan change has been cancelled. Your current plan will continue.'
     })
-    
   } catch (error) {
     console.error('❌ Cancel schedule error:', error)
     return NextResponse.json({
@@ -588,8 +489,6 @@ async function cancelScheduledChange(supabase, validSubscription) {
  */
 async function cancelSubscription(supabase, validSubscription) {
   try {
-    console.log('❌ Cancelling subscription...')
-    
     const stripeSubscription = validSubscription.stripeData
     
     const canceledSubscription = await stripe.subscriptions.update(
@@ -616,7 +515,6 @@ async function cancelSubscription(supabase, validSubscription) {
       message: 'Subscription will cancel at the end of your billing period',
       cancelAt: toIsoFromUnixSeconds(canceledSubscription.current_period_end)
     })
-
   } catch (error) {
     console.error('❌ Cancel error:', error)
     return NextResponse.json({ 
@@ -632,11 +530,9 @@ async function cancelSubscription(supabase, validSubscription) {
  */
 async function reactivateSubscription(supabase, validSubscription) {
   try {
-    console.log('🔄 Reactivating subscription...')
-    
     const stripeSubscription = validSubscription.stripeData
     
-    const reactivatedSubscription = await stripe.subscriptions.update(
+    await stripe.subscriptions.update(
       stripeSubscription.id,
       { cancel_at_period_end: false }
     )
@@ -659,7 +555,6 @@ async function reactivateSubscription(supabase, validSubscription) {
       success: true,
       message: 'Subscription reactivated successfully'
     })
-
   } catch (error) {
     console.error('❌ Reactivate error:', error)
     return NextResponse.json({ 
@@ -674,8 +569,6 @@ async function reactivateSubscription(supabase, validSubscription) {
  * UTILITY: Clean up old invalid subscriptions
  */
 async function cleanupOldSubscriptions(supabase, userId, activeStripeSubscriptionId) {
-  console.log('🧹 Cleaning up old subscriptions...')
-  
   const { error } = await supabase
     .from('subscriptions')
     .update({ 
@@ -689,8 +582,6 @@ async function cleanupOldSubscriptions(supabase, userId, activeStripeSubscriptio
   
   if (error) {
     console.error('⚠️ Cleanup error:', error)
-  } else {
-    console.log('✅ Old subscriptions cleaned up')
   }
 }
 
@@ -699,8 +590,6 @@ async function cleanupOldSubscriptions(supabase, userId, activeStripeSubscriptio
  */
 async function getBillingPortal(supabase, userId) {
   try {
-    console.log('🔗 Creating billing portal session for user:', userId)
-    
     // Get user's Stripe customer ID from subscriptions table first
     let stripeCustomerId = null
     
@@ -714,10 +603,8 @@ async function getBillingPortal(supabase, userId) {
     
     if (subscription?.stripe_customer_id) {
       stripeCustomerId = subscription.stripe_customer_id
-      console.log('✅ Found customer ID from subscription:', stripeCustomerId)
     } else {
       // If no subscription found, check profile
-      console.log('⚠️ No subscription found, checking profile...')
       const { data: profile } = await supabase
         .from('profiles')
         .select('stripe_customer_id')
@@ -726,7 +613,6 @@ async function getBillingPortal(supabase, userId) {
       
       if (profile?.stripe_customer_id) {
         stripeCustomerId = profile.stripe_customer_id
-        console.log('✅ Found customer ID from profile:', stripeCustomerId)
       }
     }
     
@@ -740,18 +626,15 @@ async function getBillingPortal(supabase, userId) {
     }
     
     // Create billing portal session
-    console.log('✅ Creating Stripe billing portal for customer:', stripeCustomerId)
     const session = await stripe.billingPortal.sessions.create({
       customer: stripeCustomerId,
       return_url: `${process.env.NEXT_PUBLIC_BASE_URL}/employer?tab=subscription`,
     })
     
-    console.log('✅ Billing portal session created:', session.id)
     return NextResponse.json({
       success: true,
       url: session.url
     })
-    
   } catch (error) {
     console.error('❌ Billing portal error:', error)
     return NextResponse.json({ 
@@ -764,16 +647,8 @@ async function getBillingPortal(supabase, userId) {
 /**
  * Get comprehensive billing history from both Stripe and database
  */
-async function getBillingHistory(userId) {
+async function getBillingHistory(supabase, userId) {
   try {
-    console.log('📜 Fetching comprehensive billing history for user:', userId)
-    
-    // Get user's Stripe customer ID
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
-    
     const { data: subscription, error } = await supabase
       .from('subscriptions')
       .select('stripe_customer_id')
@@ -804,7 +679,6 @@ async function getBillingHistory(userId) {
         }))
         
         billingHistory = [...billingHistory, ...stripeHistory]
-        console.log(`✅ Found ${stripeHistory.length} Stripe invoices`)
       } catch (stripeError) {
         console.error('⚠️ Error fetching Stripe invoices:', stripeError)
       }
@@ -855,7 +729,6 @@ async function getBillingHistory(userId) {
         const dbHistory = await Promise.all(dbHistoryPromises)
         
         billingHistory = [...billingHistory, ...dbHistory]
-        console.log(`✅ Found ${dbHistory.length} one-time payments`)
       }
     } catch (dbError) {
       console.error('⚠️ Error fetching one-time payments:', dbError)
@@ -904,7 +777,6 @@ async function getBillingHistory(userId) {
         const featureHistory = await Promise.all(featureHistoryPromises)
         
         billingHistory = [...billingHistory, ...featureHistory]
-        console.log(`✅ Found ${featureHistory.length} feature purchases`)
       }
     } catch (featureError) {
       console.error('⚠️ Error fetching feature purchases:', featureError)
@@ -912,14 +784,11 @@ async function getBillingHistory(userId) {
     
     // 4. Sort all billing history by date (newest first)
     billingHistory.sort((a, b) => new Date(b.date) - new Date(a.date))
-    
-    console.log(`📊 Total billing history items: ${billingHistory.length}`)
-    
+
     return NextResponse.json({
       success: true,
       billingHistory
     })
-    
   } catch (error) {
     console.error('❌ Billing history error:', error)
     return NextResponse.json({ 
@@ -977,22 +846,4 @@ function getPlanDetails(planType) {
   }
   
   return plans[planType] || plans['starter']
-}
-
-// UTILITY: Map Stripe price ID to our internal plan type from env configuration
-function mapPriceIdToPlanType(priceId) {
-  if (!priceId) return 'starter'
-  const mapping = {
-    // Legacy plans
-    [process.env.NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID || '']: 'starter',
-    [process.env.NEXT_PUBLIC_STRIPE_GROWTH_PLAN_PRICE_ID || '']: 'growth',
-    [process.env.NEXT_PUBLIC_STRIPE_PROFESSIONAL_PRICE_ID || '']: 'professional',
-    // Enterprise - both monthly and yearly
-    [process.env.NEXT_PUBLIC_STRIPE_ENTERPRISE_PRICE_ID || '']: 'enterprise',
-    [process.env.NEXT_PUBLIC_STRIPE_ENTERPRISE_MONTHLY_PRICE_ID || '']: 'enterprise',
-    // Unlimited - both monthly and yearly
-    [process.env.NEXT_PUBLIC_STRIPE_UNLIMITED_PRICE_ID || '']: 'unlimited',
-    [process.env.NEXT_PUBLIC_STRIPE_UNLIMITED_MONTHLY_PRICE_ID || '']: 'unlimited',
-  }
-  return mapping[priceId] || 'starter'
 }

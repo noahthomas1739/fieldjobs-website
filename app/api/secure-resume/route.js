@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server'
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
+    const supabase = await createSupabaseRouteClient()
 
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
@@ -19,19 +17,14 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Résumé link not found' }, { status: 404 })
     }
 
-    let isEmployer = user.user_metadata?.account_type === 'employer'
-    if (!isEmployer) {
-      const { data: profile } = await supabase.from('profiles').select('account_type').eq('id', user.id).single()
-      isEmployer = profile?.account_type === 'employer'
-    }
-    if (!isEmployer) {
+    if (!(await isEmployerAccount(supabase, user))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
     const query = supabase
       .from('applications')
-      .select('resume_url, jobs!inner(user_id)')
-      .eq('jobs.user_id', user.id)
+      .select('resume_url, jobs!inner(employer_id)')
+      .eq('jobs.employer_id', user.id)
     if (applicationId) query.eq('id', applicationId)
     else query.eq('resume_url', resumeUrl)
 

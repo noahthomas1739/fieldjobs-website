@@ -1,12 +1,8 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs'
-import { cookies } from 'next/headers'
+import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -14,6 +10,9 @@ export async function GET(request) {
     if (!userId) {
       return Response.json({ error: 'User ID required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const { data: savedJobs, error } = await supabase
       .from('saved_jobs')
@@ -47,50 +46,26 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
-    const { userId, jobId, jobData } = await request.json()
+    const { userId, jobId } = await request.json()
     
     if (!userId || !jobId) {
       return Response.json({ error: 'User ID and Job ID required' }, { status: 400 })
     }
 
-    // First, ensure the job exists in the jobs table
-    let { data: existingJob, error: jobError } = await supabase
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
+
+    const { data: job, error: jobError } = await supabase
       .from('jobs')
       .select('id')
       .eq('id', jobId)
-      .single()
+      .eq('active', true)
+      .maybeSingle()
+    if (jobError) throw jobError
+    if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
 
-    if (jobError && jobError.code === 'PGRST116') {
-      // Job doesn't exist, create it
-      const { data: newJob, error: createJobError } = await supabase
-        .from('jobs')
-        .insert([{
-          id: jobId,
-          title: jobData.title,
-          company: jobData.company,
-          region: jobData.region,
-          hourly_rate: jobData.hourlyRate,
-          job_type: jobData.jobType,
-          primary_industry: jobData.primaryIndustry || jobData.type,
-          description: jobData.description,
-          contact_email: jobData.contactEmail || 'contact@company.com',
-          status: 'active'
-        }])
-        .select()
-        .single()
-
-      if (createJobError) {
-        console.error('Error creating job:', createJobError)
-        return Response.json({ error: 'Error creating job: ' + createJobError.message }, { status: 500 })
-      }
-    }
-
-    // Now save the job for the user
     const { data: savedJob, error: saveError } = await supabase
       .from('saved_jobs')
       .insert([{
@@ -117,10 +92,7 @@ export async function POST(request) {
 
 export async function DELETE(request) {
   try {
-    const cookieStore = await cookies()
-    const supabase = createRouteHandlerClient({ 
-      cookies: () => cookieStore 
-    })
+    const supabase = await createSupabaseRouteClient()
     
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
@@ -129,6 +101,9 @@ export async function DELETE(request) {
     if (!userId || !jobId) {
       return Response.json({ error: 'User ID and Job ID required' }, { status: 400 })
     }
+
+    const denied = await checkAccount(supabase, userId)
+    if (denied) return denied
 
     const { error } = await supabase
       .from('saved_jobs')

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'
+import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import type { EmailOtpType, User } from '@supabase/supabase-js'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ensureProfileRow } from '@/lib/profile'
@@ -10,7 +10,7 @@ import { AuthPanel, authLink, authPrimary } from '../auth-ui'
 import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
 
 const emailTypes: EmailOtpType[] = ['signup', 'invite', 'magiclink', 'email_change', 'email']
-type AuthClient = ReturnType<typeof createClientComponentClient>
+type AuthClient = ReturnType<typeof createSupabaseBrowserClient>
 
 function readPendingSignup() {
   let accountType = null
@@ -110,7 +110,7 @@ function AuthCallbackContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const query = searchParams.toString()
-  const supabase = createClientComponentClient()
+  const supabase = createSupabaseBrowserClient()
   const request = useRef<{ query: string; result: Promise<string> } | null>(null)
   const [failure, setFailure] = useState<{ query: string; message: string } | null>(null)
 
