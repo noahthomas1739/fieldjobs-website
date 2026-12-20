@@ -6,6 +6,7 @@ This folder contains automation scripts for:
 1. **Job Aggregation** - Pulls jobs from external APIs to populate the platform
 2. **Lead Generation** - Uses Claude + email verification services to find verified leads
 3. **Email Outreach** - Sends cadence emails to verified leads
+4. **Site Smoke Check** - Hits the live site, job API, health endpoint, and TLS certificates
 
 ## Quick Start
 
@@ -58,6 +59,9 @@ npm run emails:send
 # Check lead gen pipeline health
 npm run leads:health
 
+# Check the live site, jobs API, and certificates
+npm run site:smoke
+
 # Run all scripts
 npm run automation:all
 ```
@@ -101,6 +105,14 @@ npm run automation:all
 - Random delays to avoid spam detection
 - **Schedule**: 3x daily (9am, 1pm, 5pm EST)
 
+### Site Smoke Check (`site-smoke.js`)
+- Checks `field-jobs.co` pages, `/api/health`, and `/api/jobs`
+- Fails if job listings are empty or the database health check is down
+- Checks TLS certificates for `field-jobs.co`, `www.field-jobs.co`, and `field-job.com`, and fails when a certificate expires within 14 days
+- Confirms `www.field-jobs.co` and `field-job.com` redirect to `https://field-jobs.co`
+- **Schedule**: Daily at 7 AM Central (standard time)
+- On failure, opens a GitHub issue labeled `site-smoke`; a later passing run closes it
+
 ## Free Tier Limits
 
 | Service | Monthly Limit | Used For |
@@ -121,9 +133,11 @@ The `.github/workflows/automation.yml` file runs these scripts on a schedule:
 | Lead Generator | Mondays 8 AM EST |
 | Board Employers | Wednesdays 8 AM EST |
 | Email Outreach | 9 AM, 1 PM, 5 PM EST |
+| Site Smoke Check | Daily 7 AM Central (standard time) |
 
 ### Manual Trigger
-You can also trigger scripts manually from GitHub Actions → Field Jobs Automation → Run workflow
+You can also trigger scripts manually from GitHub Actions → Field Jobs Automation → Run workflow.
+The site smoke check has its own workflow: GitHub Actions → Field Jobs Site Smoke Check → Run workflow.
 
 ## Database Tables
 

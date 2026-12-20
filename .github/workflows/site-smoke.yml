@@ -1,0 +1,102 @@
+name: Field Jobs Site Smoke Check
+
+on:
+  schedule:
+    # Daily at 7:00 AM Central during standard time (8:00 AM during daylight time)
+    - cron: '0 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  site-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run production smoke check
+        id: smoke
+        run: node scripts/site-smoke.js
+
+      - name: Open issue on smoke check failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Production site smoke check failed';
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'site-smoke',
+              });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'site-smoke',
+                color: 'b60205',
+                description: 'Daily production site smoke check',
+              });
+            }
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'site-smoke',
+            });
+            if (issues.some((issue) => issue.title === title)) {
+              core.info('Open site-smoke issue already exists — skipping duplicate');
+              return;
+            }
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              labels: ['site-smoke', 'automation'],
+              body: [
+                'The daily **site smoke check** failed.',
+                '',
+                `**Workflow run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                '',
+                'This check covers the homepage, employer and auth pages, `/api/health`, `/api/jobs`, and TLS certificates for `field-jobs.co`, `www.field-jobs.co`, and `field-job.com`.',
+                '',
+                'Review the workflow logs for the failing checks.',
+              ].join('\n'),
+            });
+
+      - name: Close recovered smoke check issue
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Production site smoke check failed';
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'site-smoke',
+            });
+            for (const issue of issues.filter((item) => item.title === title)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `Smoke check recovered.\n\n**Workflow run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed',
+              });
+            }

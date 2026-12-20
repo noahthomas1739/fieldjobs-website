@@ -13,3 +13,4 @@ Use an existing FieldJobs schema for profiles, jobs, applications, and billing. 
 - `npm run lint` checks the app, libraries, and scripts.
 - `npm run typecheck` generates Next.js route types and runs TypeScript.
 - `npm run build` creates the production build. Set the public Supabase variables before building.
+- `npm run site:smoke` checks the live site, job listings, health endpoint, and TLS certificates. The `Field Jobs Site Smoke Check` workflow runs this daily and opens a GitHub issue if it fails.
