@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
-import { ensureProfileRow } from '@/lib/profile'
+import { completeSignupProfile } from '@/lib/signup-profile'
 import { Building2, FileText, HardHat } from 'lucide-react'
 import { AuthPanel, OAuthButtons, PasswordInput, authError, authInput, authLink, authPrimary, authSecondary, oauthOptions, type OAuthProvider } from '../auth-ui'
 import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
@@ -224,6 +224,38 @@ function SignupPageContent() {
 
     try {
       // Create auth account
+      const signupProfile = seeker ? {
+        email: address,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        phone,
+        location,
+        classification,
+        willing_to_travel: willingToTravel,
+        industries,
+        skills: skills.split(',').map((skill) => skill.trim()).filter(Boolean),
+        years_experience: parseInt(yearsExperience) || 0,
+        desired_rate: desiredRate,
+        availability_date: availabilityDate || null,
+        has_security_clearance: hasSecurityClearance === 'yes',
+        clearance_level: clearanceLevel,
+        linkedin_url: linkedinUrl,
+        email_alerts: enableEmailAlerts,
+        sms_alerts: enableSmsAlerts,
+      } : {
+        email: address,
+        company_name: companyName.trim(),
+        contact_name: contactName.trim(),
+        phone: companyPhone,
+        website,
+        company_size: companySize,
+        year_established: parseInt(yearEstablished) || null,
+        industries: companyIndustries,
+        linkedin_url: companyLinkedin,
+        description: companyDescription,
+        email_alerts: enableEmailAlerts,
+      }
+
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: address,
         password,
@@ -234,7 +266,8 @@ function SignupPageContent() {
           data: {
             account_type: accountType,
             first_name: seeker ? firstName.trim() : contactFirstName,
-            last_name: seeker ? lastName.trim() : contactLastName.join(' ')
+            last_name: seeker ? lastName.trim() : contactLastName.join(' '),
+            signup_profile: signupProfile,
           }
         }
       })
@@ -242,99 +275,35 @@ function SignupPageContent() {
       if (authError) throw authError
       if (!authData.user) throw new Error('We couldn’t create your account. Please try again.')
 
-      // Fix for the "profile not found" bug: there's no reviewable,
-      // app-level guarantee that a generic `profiles` row gets created for
-      // every new signup (see lib/profile.js for the full writeup), and
-      // Stripe purchase routes assume one exists. Create it explicitly here
-      // rather than depending on an opaque mechanism outside this repo.
-      if (authData.user) {
-        await ensureProfileRow(supabase, authData.user, accountType)
+      // Confirmed accounts return an empty identities list and no session.
+      // Continuing would write profile rows while signed out.
+      if (!authData.session && (authData.user.identities?.length ?? 0) === 0) {
+        throw new Error('An account with this email already exists. Sign in instead.')
       }
 
-      // Create profile based on account type
-      if (accountType === 'job_seeker') {
-        const profileData = {
-          user_id: authData.user?.id,
-          email: address,
-          first_name: firstName,
-          last_name: lastName,
-          phone,
-          location,
-          classification,
-          willing_to_travel: willingToTravel,
-          industries,
-          skills: skills.split(',').map((skill) => skill.trim()).filter(Boolean),
-          years_experience: parseInt(yearsExperience) || 0,
-          desired_rate: desiredRate,
-          availability_date: availabilityDate || null,
-          has_security_clearance: hasSecurityClearance === 'yes',
-          clearance_level: clearanceLevel,
-          linkedin_url: linkedinUrl,
-          email_alerts: enableEmailAlerts,
-          sms_alerts: enableSmsAlerts,
-          two_factor_enabled: false,
-          created_at: new Date().toISOString()
-        }
+      // Email confirmation leaves the browser signed out. Profile rows are
+      // written after the confirmation link creates a session.
+      if (authData.session) {
+        await completeSignupProfile(supabase, authData.user)
 
-        const { error: profileError } = await supabase
-          .from('job_seeker_profiles')
-          .insert(profileData)
-
-        if (profileError) throw profileError
-
-        // Upload resume if provided
-        if (resumeFile && authData.user?.id) {
+        if (seeker && resumeFile && authData.user.id) {
           const fileExt = resumeFile.name.split('.').pop()
           const fileName = `${authData.user.id}/resume.${fileExt}`
-
           const { error: uploadError } = await supabase.storage
             .from('resumes')
             .upload(fileName, resumeFile)
-
           if (uploadError) console.error('Resume upload error:', uploadError)
         }
 
-      } else {
-        // Employer profile
-        const profileData = {
-          id: authData.user?.id,
-          email: address,
-          company_name: companyName,
-          contact_name: contactName,
-          phone: companyPhone,
-          website,
-          company_size: companySize,
-          year_established: parseInt(yearEstablished) || null,
-          industries: companyIndustries,
-          linkedin_url: companyLinkedin,
-          description: companyDescription,
-          ein_tax_id: ein,
-          email_alerts: enableEmailAlerts,
-          two_factor_enabled: false,
-          subscription_tier: 'free',
-          created_at: new Date().toISOString()
-        }
-
-        const { error: profileError } = await supabase
-          .from('employer_profiles')
-          .insert(profileData)
-
-        if (profileError) throw profileError
-
-        // Upload logo if provided
-        if (logoFile && authData.user?.id) {
+        if (!seeker && logoFile && authData.user.id) {
           const fileExt = logoFile.name.split('.').pop()
           const fileName = `${authData.user.id}/logo.${fileExt}`
-
           const { error: uploadError } = await supabase.storage
             .from('company-logos')
             .upload(fileName, logoFile)
-
           if (uploadError) console.error('Logo upload error:', uploadError)
         }
-      }
 
-      if (authData.session) {
         router.push(accountDestination(accountType, postSignupRedirect))
       } else {
         setConfirmEmail(true)

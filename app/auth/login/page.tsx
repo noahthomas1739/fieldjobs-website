@@ -4,6 +4,7 @@ import { Suspense, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
+import { completeSignupProfile } from '@/lib/signup-profile'
 import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
 import { AuthPanel, OAuthButtons, PasswordInput, authError, authInput, authLink, authPrimary, oauthOptions, type OAuthProvider } from '../auth-ui'
 
@@ -27,6 +28,7 @@ function LoginContent() {
       if (error) {
         setError(error.message)
       } else if (data.user) {
+        await completeSignupProfile(supabase, data.user)
         const accountType = data.user.user_metadata?.account_type
         router.push(accountDestination(accountType, returnTo))
       }
