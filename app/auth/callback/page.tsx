@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import type { EmailOtpType, User } from '@supabase/supabase-js'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ensureProfileRow } from '@/lib/profile'
+import { completeSignupProfile } from '@/lib/signup-profile'
 import { AuthPanel, authLink, authPrimary } from '../auth-ui'
 import { accountDestination, sanitizeReturnTo, withReturnTo } from '../return-to'
 
@@ -69,7 +69,7 @@ async function completeAuthentication(supabase: AuthClient, params: URLSearchPar
     if (error || !data.user) {
       throw new Error('This confirmation link is invalid or has expired. Try signing in again.')
     }
-    if (data.user.user_metadata.account_type) await ensureProfileRow(supabase, data.user)
+    if (data.user.user_metadata.account_type) await completeSignupProfile(supabase, data.user)
     return accountDestination(data.user.user_metadata.account_type, returnTo)
   }
 
@@ -93,7 +93,7 @@ async function completeAuthentication(supabase: AuthClient, params: URLSearchPar
   }
 
   const accountType = user.user_metadata.account_type
-  if (accountType) await ensureProfileRow(supabase, user, accountType)
+  if (accountType) await completeSignupProfile(supabase, user)
   return accountDestination(accountType, returnTo || pending.returnTo)
 }
 
