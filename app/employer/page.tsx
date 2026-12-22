@@ -130,10 +130,7 @@ function EmployerDashboardContent() {
     phone: '',
     email: '',
     website: '',
-    address: '',
-    city: '',
-    state: '',
-    zipCode: ''
+    location: ''
   })
 
   // Annual savings modal state
@@ -893,25 +890,7 @@ function EmployerDashboardContent() {
       const response = await fetch(`/api/profile?userId=${user.id}`)
       if (response.ok) {
         const data = await response.json()
-        if (data.profile) {
-          setProfile({
-            companyName: data.profile.company_name || '',
-            contactEmail: data.profile.email || user.email,
-            contactPhone: data.profile.phone || '',
-            location: data.profile.location || '',
-            website: data.profile.website || '',
-            description: data.profile.description || ''
-          })
-        } else {
-          setProfile({
-            companyName: '',
-            contactEmail: user.email,
-            contactPhone: '',
-            location: '',
-            website: '',
-            description: ''
-          })
-        }
+        setProfile(data.profile || {})
       }
     } catch (error) {
       console.error('Error loading profile:', error)
@@ -2021,14 +2000,11 @@ function EmployerDashboardContent() {
                     onClick={() => {
                       setIsEditingProfile(true)
                       setProfileForm({
-                        company: profile.company || '',
+                        company: profile.company_name || '',
                         phone: profile.phone || '',
                         email: user?.email || '',
                         website: profile.website || '',
-                        address: profile.address || '',
-                        city: profile.city || '',
-                        state: profile.state || '',
-                        zipCode: profile.zip_code || ''
+                        location: profile.location || ''
                       })
                     }}
                     className="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
@@ -2053,13 +2029,10 @@ function EmployerDashboardContent() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                               userId: user?.id,
-                              company: profileForm.company,
-                              phone: profileForm.phone,
-                              website: profileForm.website,
-                              address: profileForm.address,
-                              city: profileForm.city,
-                              state: profileForm.state,
-                              zip_code: profileForm.zipCode
+                              company_name: profileForm.company.trim(),
+                              phone: profileForm.phone.trim(),
+                              website: profileForm.website.trim(),
+                              location: profileForm.location.trim()
                             })
                           })
 
@@ -2122,9 +2095,11 @@ function EmployerDashboardContent() {
                           id="employer-email"
                           type="email"
                           value={profileForm.email}
-                          onChange={(e) => setProfileForm(prev => ({ ...prev, email: e.target.value }))}
-                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
+                          readOnly
+                          aria-describedby="employer-email-hint"
+                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-300 bg-gray-100 text-gray-700 rounded p-2"
                         />
+                        <p id="employer-email-hint" className="mt-1 text-xs text-gray-600">Your sign-in email can’t be changed here.</p>
                       </div>
                       <div>
                         <label htmlFor="employer-website" className="block text-sm font-medium mb-1">Website</label>
@@ -2140,50 +2115,15 @@ function EmployerDashboardContent() {
                     </div>
 
                     <div>
-                      <label htmlFor="employer-address" className="block text-sm font-medium mb-1">Address</label>
+                      <label htmlFor="employer-location" className="block text-sm font-medium mb-1">Location</label>
                       <input
-                        id="employer-address"
+                        id="employer-location"
                         type="text"
-                        value={profileForm.address}
-                        onChange={(e) => setProfileForm(prev => ({ ...prev, address: e.target.value }))}
+                        value={profileForm.location}
+                        onChange={(e) => setProfileForm(prev => ({ ...prev, location: e.target.value }))}
                         className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
-                        placeholder="123 Main St"
+                        placeholder="Houston, TX"
                       />
-                    </div>
-
-                    <div className="grid md:grid-cols-3 gap-4">
-                      <div>
-                        <label htmlFor="employer-city" className="block text-sm font-medium mb-1">City</label>
-                        <input
-                          id="employer-city"
-                          type="text"
-                          value={profileForm.city}
-                          onChange={(e) => setProfileForm(prev => ({ ...prev, city: e.target.value }))}
-                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="employer-state" className="block text-sm font-medium mb-1">State</label>
-                        <input
-                          id="employer-state"
-                          type="text"
-                          value={profileForm.state}
-                          onChange={(e) => setProfileForm(prev => ({ ...prev, state: e.target.value }))}
-                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
-                          placeholder="TX"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="employer-zip-code" className="block text-sm font-medium mb-1">Zip Code</label>
-                        <input
-                          id="employer-zip-code"
-                          type="text"
-                          value={profileForm.zipCode}
-                          onChange={(e) => setProfileForm(prev => ({ ...prev, zipCode: e.target.value }))}
-                          className="min-h-11 w-full min-w-0 max-w-full border border-gray-400 rounded p-2"
-                          placeholder="12345"
-                        />
-                      </div>
                     </div>
                   </div>
                 ) : (
@@ -2191,7 +2131,7 @@ function EmployerDashboardContent() {
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
                         <p className="text-sm text-gray-500">Company Name</p>
-                        <p className="font-medium">{profile.company || 'Not set'}</p>
+                        <p className="font-medium">{profile.company_name || 'Not set'}</p>
                       </div>
                       <div>
                         <p className="text-sm text-gray-500">Phone</p>
@@ -2211,12 +2151,8 @@ function EmployerDashboardContent() {
                     </div>
 
                     <div>
-                      <p className="text-sm text-gray-500">Address</p>
-                      <p className="font-medium">
-                        {profile.address || profile.city || profile.state || profile.zip_code
-                          ? `${profile.address || ''} ${profile.city || ''}, ${profile.state || ''} ${profile.zip_code || ''}`.trim()
-                          : 'Not set'}
-                      </p>
+                      <p className="text-sm text-gray-500">Location</p>
+                      <p className="font-medium">{profile.location || 'Not set'}</p>
                     </div>
                   </div>
                 )}

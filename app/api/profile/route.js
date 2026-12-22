@@ -40,16 +40,9 @@ export async function GET(request) {
 export async function PUT(request) {
   try {
     const supabase = await createSupabaseRouteClient()
-    
-    const { 
-      userId, 
-      firstName, 
-      lastName, 
-      phone, 
-      location, 
-      classification, 
-      specialization 
-    } = await request.json()
+
+    const body = await request.json()
+    const { userId } = body
 
     if (!userId) {
       return Response.json({ error: 'User ID is required' }, { status: 400 })
@@ -58,18 +51,26 @@ export async function PUT(request) {
     const denied = await checkAccount(supabase, userId)
     if (denied) return denied
 
+    const fields = {
+      first_name: body.firstName,
+      last_name: body.lastName,
+      company_name: body.company_name,
+      phone: body.phone,
+      website: body.website,
+      location: body.location,
+      classification: body.classification,
+      specialization: body.specialization,
+    }
+    const updates = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
+
+    if (updates.company_name !== undefined && !String(updates.company_name).trim()) {
+      return Response.json({ error: 'Company name is required' }, { status: 400 })
+    }
+
     // Update profile using id (user_id is the primary key)
     const { data: profile, error } = await supabase
       .from('profiles')
-      .update({
-        first_name: firstName,
-        last_name: lastName,
-        phone: phone,
-        location: location,
-        classification: classification,
-        specialization: specialization,
-        updated_at: new Date().toISOString()
-      })
+      .update({ ...updates, updated_at: new Date().toISOString() })
       .eq('id', userId)
       .select()
       .single()
@@ -79,8 +80,8 @@ export async function PUT(request) {
       return Response.json({ error: 'Failed to update profile' }, { status: 500 })
     }
 
-    return Response.json({ 
-      success: true, 
+    return Response.json({
+      success: true,
       profile: profile,
       message: 'Profile updated successfully'
     })
