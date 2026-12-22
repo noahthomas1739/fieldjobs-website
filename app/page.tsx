@@ -67,7 +67,8 @@ const experienceLevels = [
 const industryAliases: Record<string, string> = {
   industrial: 'manufacturing', technical: 'manufacturing', computer: 'manufacturing',
   'power generation': 'power-generation', 'power-gen': 'power-generation',
-  'oil & gas': 'ogc', 'oil and gas': 'ogc', petrochem: 'ogc',
+  'oil & gas': 'ogc', 'oil and gas': 'ogc', 'oil-gas': 'ogc', petrochem: 'ogc',
+  'utilities-td': 'electric-td', 'civil-structural': 'construction',
   alternative: 'renewable', 'alt energy': 'renewable', 'alt-energy': 'renewable',
 }
 
@@ -194,7 +195,7 @@ export default function HomePage() {
     setJobsFailed(false)
     setLoadingJobs(true)
     try {
-      const response = await fetch('/api/jobs?limit=100', { signal })
+      const response = await fetch('/api/jobs?limit=1000', { signal })
       if (!response.ok) throw new Error('Jobs request failed')
       const data = await response.json()
       const listings: Job[] = data.jobs || data
