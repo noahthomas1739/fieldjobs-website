@@ -6,6 +6,7 @@ import LegalContents from '@/app/LegalContents'
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: 'FieldJobs Terms of Service - Rules and guidelines for using our job board platform.',
+  alternates: { canonical: '/terms' },
 }
 
 const sections = [

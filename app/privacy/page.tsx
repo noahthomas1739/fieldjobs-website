@@ -6,6 +6,7 @@ import LegalContents from '@/app/LegalContents'
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description: 'FieldJobs Privacy Policy - How we collect, use, and protect your personal information.',
+  alternates: { canonical: '/privacy' },
 }
 
 const sections = [

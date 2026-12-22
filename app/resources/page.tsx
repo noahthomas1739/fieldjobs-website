@@ -1,5 +1,12 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Briefcase, Mail, Users } from 'lucide-react'
+
+export const metadata: Metadata = {
+  title: 'Resources',
+  description: 'Create an account, explore employer plans or set up job alerts on FieldJobs.',
+  alternates: { canonical: '/resources' },
+}
 
 const resources = [
   {
