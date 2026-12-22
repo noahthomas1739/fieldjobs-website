@@ -755,7 +755,7 @@ function SignupPageContent() {
                                     onChange={() => toggleIndustry(ind)}
                                     className="size-4 shrink-0 accent-brand-700"
                                   />
-                                  {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                  {industryLabel(ind)}
                                 </label>
                               ))}
                             </div>
@@ -789,7 +789,7 @@ function SignupPageContent() {
                                     onChange={() => toggleIndustry(ind)}
                                     className="size-4 shrink-0 accent-brand-700"
                                   />
-                                  {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                  {industryLabel(ind)}
                                 </label>
                               ))}
                             </div>
@@ -906,7 +906,7 @@ function SignupPageContent() {
                                 onChange={() => toggleIndustry(ind, true)}
                                 className="size-4 shrink-0 accent-brand-700"
                               />
-                              {ind.replaceAll('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                              {industryLabel(ind)}
                             </label>
                           ))}
                         </div>
@@ -997,6 +997,11 @@ function SignupPageContent() {
       </div>
     </section>
   )
+}
+
+function industryLabel(industry: string) {
+  if (industry === 'electric-td') return 'Electric T&D'
+  return industry.replaceAll('-', ' ').replace(/\b\w/g, letter => letter.toUpperCase())
 }
 
 export default function SignupPage() {
