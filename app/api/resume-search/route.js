@@ -29,8 +29,18 @@ export async function GET(request) {
 
     // Apply filters
     if (keywords) {
-      // Search in multiple fields for keywords
-      query = query.or(`first_name.ilike.%${keywords}%,last_name.ilike.%${keywords}%,specialization.ilike.%${keywords}%,skills.ilike.%${keywords}%,bio.ilike.%${keywords}%`)
+      // PostgREST splits .or() on commas and parentheses, and ilike treats % and _ as wildcards.
+      const term = keywords.replace(/[,()"\\%_*]/g, ' ').trim()
+      if (term) {
+        // skills is a text[] column, so it can't be matched with ilike.
+        query = query.or([
+          `first_name.ilike.%${term}%`,
+          `last_name.ilike.%${term}%`,
+          `specialization.ilike.%${term}%`,
+          `bio.ilike.%${term}%`,
+          `skills.ov.{${term.split(/\s+/).join(',')}}`,
+        ].join(','))
+      }
     }
 
     if (location) {
