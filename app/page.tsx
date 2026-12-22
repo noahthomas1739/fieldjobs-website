@@ -64,6 +64,31 @@ const experienceLevels = [
   ['15-20', '15–20 years'], ['20+', '20+ years'],
 ] as const
 
+// Employer jobs store a years range, aggregated jobs and alerts use named levels.
+const experienceRanges: Record<string, string[]> = {
+  junior: ['0-5'], intermediate: ['5-10'], senior: ['10-15'], expert: ['15-20', '20+'],
+}
+const experienceNames = ['junior', 'intermediate', 'senior', 'expert'] as const
+
+function experienceMatches(jobLevel: string | undefined, selected: string) {
+  const normalize = (value: string) => experienceRanges[value.toLowerCase()] || [value]
+  return !!jobLevel && normalize(jobLevel).some((range) => normalize(selected).includes(range))
+}
+
+function experienceName(level: string) {
+  return experienceNames.find((name) => name === level || experienceRanges[name].includes(level)) || ''
+}
+
+const experienceNameLabels: Record<string, string> = {
+  junior: 'Junior (0–5 years)', intermediate: 'Intermediate (5–10 years)',
+  senior: 'Senior (10–15 years)', expert: 'Expert (15+ years)',
+}
+
+function experienceLabel(level: string | undefined) {
+  if (!level) return undefined
+  return experienceLevels.find(([value]) => value === level)?.[1] || experienceNameLabels[level.toLowerCase()] || level
+}
+
 const industryAliases: Record<string, string> = {
   industrial: 'manufacturing', technical: 'manufacturing', computer: 'manufacturing',
   'power generation': 'power-generation', 'power-gen': 'power-generation',
@@ -287,7 +312,7 @@ export default function HomePage() {
     const dates = getPostedDays(job)
     return (!keywords || [job.title, job.company, job.description].some((part) => part?.toLowerCase().includes(keywords))) &&
       (!jobType || getJobType(job) === jobType) &&
-      (!experience || (job.classification || job.experience_level) === experience) &&
+      (!experience || experienceMatches(job.classification || job.experience_level, experience)) &&
       (!postedDate || (dates !== null && dates < Number(postedDate))) &&
       (!activeIndustries.length || activeIndustries.some((key) => key === industry || industry.includes(key)))
   }).sort((first, second) => {
@@ -692,7 +717,7 @@ export default function HomePage() {
                       ['Industry', industryLabel(getIndustry(selectedJob))], ['Compensation', payLabel(selectedJob)],
                       ['Duration', selectedJob.duration],
                       ['Job type', jobTypes.find(([value]) => value === getJobType(selectedJob))?.[1] || getJobType(selectedJob)],
-                      ['Experience', experienceLevels.find(([value]) => value === selectedJob.classification)?.[1] || selectedJob.classification || selectedJob.experience_level],
+                      ['Experience', experienceLabel(selectedJob.classification || selectedJob.experience_level)],
                       ['Date posted', getPostedText(selectedJob).replace(/^Posted /, '')],
                     ].filter(([, value]) => value).map(([name, value]) => (
                       <div key={name}><dt className="font-semibold">{name}</dt><dd className="text-body">{value}</dd></div>
@@ -747,7 +772,7 @@ export default function HomePage() {
                       </select>
                     </label>
                     <label className={label}>Experience level
-                      <select className={field} name="classification" defaultValue={['junior', 'intermediate', 'senior', 'expert'].includes(experience) ? experience : ''}>
+                      <select className={field} name="classification" defaultValue={experienceName(experience)}>
                         <option value="">Any level</option><option value="junior">Junior</option><option value="intermediate">Intermediate</option><option value="senior">Senior</option><option value="expert">Expert</option>
                       </select>
                     </label>
