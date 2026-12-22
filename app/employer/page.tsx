@@ -797,7 +797,7 @@ function EmployerDashboardContent() {
     }
     
     if (!user) {
-      router.replace('/auth/login')
+      router.replace(`/auth/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`)
       return
     }
     
