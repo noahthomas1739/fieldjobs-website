@@ -210,7 +210,8 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
         'starter': 0,
         'growth': 5,
         'professional': 25,
-        'enterprise': 100
+        'enterprise': 100,
+        'unlimited': 100
       }[subscription.plan_type] || 0
       
       // Update monthly credits
@@ -235,7 +236,8 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
       'starter': 0,
       'growth': 5,
       'professional': 25,
-      'enterprise': 100
+      'enterprise': 100,
+      'unlimited': 100
     }[subscription.plan_type] || 0
     
     const { data: newBalance, error: createError } = await supabase
