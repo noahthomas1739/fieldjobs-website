@@ -1,7 +1,10 @@
 # RLS rollout: sensitive tables
 
-Migration: `supabase/migrations/20261223000000_enable_rls_sensitive_tables.sql`
-Rollback: `supabase/rollbacks/20261223000000_enable_rls_sensitive_tables.down.sql`
+Migrations (apply in order):
+1. `supabase/migrations/20261223000000_enable_rls_sensitive_tables.sql`
+2. `supabase/migrations/20261223000100_lock_profiles_billing_columns.sql`
+
+Rollbacks (`supabase/rollbacks/*.down.sql`, run in reverse order): `20261223000100_lock_profiles_billing_columns.down.sql`, then `20261223000000_enable_rls_sensitive_tables.down.sql`.
 Policy test: `supabase/tests/rls_sensitive_tables.sql`
 
 ## What was wrong
@@ -29,6 +32,32 @@ Signup is unaffected: `on_auth_user_created` runs `handle_new_user()`, which is 
 and owned by `postgres` (bypasses RLS). Every client-side profile write (`ensureProfileRow`,
 `completeSignupProfile`) runs with a session, including the email-confirmation path from PR #7, which
 completes the profile only after the confirmation link creates a session.
+
+## Migration 2: profiles billing columns
+
+The `profiles` UPDATE policy is row-level only, so any signed-in user could PATCH their own row with the anon key and set
+`resume_credits`, `stripe_customer_id` (e.g. to another customer's Stripe id) or `has_used_free_job`. Migration 2 uses column-level
+privileges: `authenticated` may INSERT and UPDATE only the profile fields below; the service role keeps full access.
+
+- Locked to the service role: `resume_credits`, `stripe_customer_id`, `has_used_free_job`. `id` and `created_at` are insertable but not updatable.
+- Client-writable: `account_type, first_name, last_name, company_name, phone, location, classification, travel_preference, industries, website, updated_at, email, bio, skills, resume_url, portfolio_url, linkedin_url, available_for_work, specialization`.
+- `anon` loses INSERT/UPDATE/DELETE/TRUNCATE on `profiles` but keeps SELECT, because `/api/health` reads `profiles` with the anon key and relies on RLS returning zero rows rather than a permission error.
+- Columns added to `profiles` later are not client-writable until granted in a new migration (fails closed).
+- The non-`SECURITY DEFINER` `add_resume_credits()` function runs as the caller, so it is also blocked for clients (tested) and works for the service role.
+- `account_type` stays user-editable: signup and the account-type page write it from the browser. Employer-only checks therefore still rely on it being chosen at signup.
+
+App writes that moved to the service-role client (each after the existing session/`checkAccount` check):
+
+| file | column |
+|---|---|
+| `app/api/view-resume/route.js` | `resume_credits` decrement |
+| `app/api/purchase-credits/route.js`, `app/api/stripe/purchase-addon/route.js`, `app/api/stripe/create-subscription/route.js` (2 places) | `stripe_customer_id` |
+| `app/api/free-job/create/route.js` | `has_used_free_job` |
+| `app/api/stripe/webhook/route.js` | already service role |
+
+Writes that stay on the user client and keep working: `app/api/profile/route.js` (first/last name, phone, location, classification, specialization, `updated_at`),
+`app/api/upload-resume/route.js` (`resume_url`, `updated_at`), `lib/signup-profile.js` employer update (`email, account_type, first_name, last_name, company_name, phone, website, linkedin_url, industries, updated_at`),
+`lib/profile.js` upsert (`id, email, account_type`, `ON CONFLICT DO NOTHING`). Every other `profiles` access is a read, and SELECT is unchanged.
 
 ## Query inventory (every access in the repo)
 
@@ -82,8 +111,11 @@ initialization, feature-purchase recording and first-application upgrade prompts
 set in the production environment before deploying.
 
 1. Merge the PR and let the app deploy to production.
-2. Apply the migration: `supabase db push` (or paste the SQL in the Supabase SQL editor, which runs it in one transaction).
+2. Apply both migrations in order: `supabase db push` (or paste each file in the Supabase SQL editor).
 3. Run the checks below.
+
+Migration 2 has the same dependency: the routes in the table above must be deployed first, or credit deduction, Stripe customer
+linking and the free-job flag would start failing.
 
 ## Test steps
 
@@ -111,18 +143,22 @@ After applying to production:
    prompt for the employer.
 6. A signed-in user's own token cannot write billing state:
    `PATCH /rest/v1/credit_balances?user_id=eq.<own id>` with `{"purchased_credits":9999}` returns a permission error.
+   `PATCH /rest/v1/profiles?id=eq.<own id>` with `{"resume_credits":9999}` (or `stripe_customer_id`, `has_used_free_job`) returns a permission error,
+   while `{"first_name":"Test"}` succeeds.
+7. Profile edit page saves, resume upload sets the resume, buying resume credits / a subscription / an add-on still opens Stripe checkout and
+   saves `stripe_customer_id`, viewing a resume as an employer decrements `resume_credits`, and posting the first free job sets `has_used_free_job`.
+8. `GET /api/health` still returns healthy.
 
 ## Rollback
 
-Run `supabase/rollbacks/20261223000000_enable_rls_sensitive_tables.down.sql` in the SQL editor. It disables RLS, restores
+Run the `.down.sql` files in the SQL editor, migration 2's first. `20261223000100_lock_profiles_billing_columns.down.sql` restores the table-level
+INSERT/UPDATE grants on `profiles`. `20261223000000_enable_rls_sensitive_tables.down.sql` disables RLS, restores
 the grants and the original `profiles` and `job_seeker_profiles` policies, and reopens the hole, so use it only to recover
 from an outage and fix forward. The app change is compatible with both states and does not need rolling back.
 
 ## Known follow-ups (not changed here)
 
-- `profiles` lets any user update their own row with the anon-key client, including `resume_credits`,
-  `stripe_customer_id` and `has_used_free_job`. `app/api/view-resume/route.js` even decrements `resume_credits` with the user
-  client. This is the same class of issue as `credit_balances`; fix with a service-role write and column-level grants.
-- `unlock-profile` deducts credits with a read-then-write sequence that is not atomic; a Postgres function would be safer.
+- `unlock-profile` deducts credits with a read-then-write sequence that is not atomic; a Postgres function would be safer. `view-resume` has the same pattern for `resume_credits`.
 - `handle_new_user()` defaults `account_type` to `jobseeker` while the app uses `job_seeker`.
 - Employer-facing seeker search should use a service-role route; no policy lets employers read `job_seeker_profiles` now.
+- `view-resume` reads the applicant's `resume_url` from `profiles` with the employer's session, which RLS hides; it needs a service-role read.

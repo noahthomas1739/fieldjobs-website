@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseRouteClient } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 import { billingStripe as stripe } from '@/lib/stripe-server'
 
@@ -181,7 +181,7 @@ export async function POST(request) {
           if (activeCustomer) {
             customerId = activeCustomer.id
 
-            await supabase
+            await createSupabaseAdminClient()
               .from('profiles')
               .update({ stripe_customer_id: customerId })
               .eq('id', userId)
@@ -199,7 +199,7 @@ export async function POST(request) {
           })
           customerId = customer.id
 
-          await supabase
+          await createSupabaseAdminClient()
             .from('profiles')
             .update({ stripe_customer_id: customerId })
             .eq('id', userId)
