@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowRight, ArrowUpRight, CreditCard } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SectionHeader } from '@/components/dashboard/Shell'
 import { BillingToggle, CreditPacks, RateSheet, StandOut } from '@/components/employers/RateSheet'
 import { Button, textLink } from '@/components/ui/Button'
@@ -12,6 +12,7 @@ import { Dialog } from '@/components/ui/Overlay'
 import { toast } from '@/components/ui/Toast'
 import { useBillingPortal } from '@/hooks/useBillingPortal'
 import type { useCheckout } from '@/hooks/useCheckout'
+import { useLast } from '@/hooks/useLast'
 import { useResource } from '@/hooks/useResource'
 import { purchaseKey, type Purchase } from '@/lib/checkout'
 import { EMPLOYER_EMAIL } from '@/lib/contact'
@@ -85,7 +86,7 @@ function Payments({ userId }: { userId: string }) {
 }
 
 /** Puts the two plans side by side and says exactly when the change happens and what it costs. */
-function ChangePlanDialog({ open, onClose, from, to, interval, renews, canceled, saving, onConfirm }: {
+function ChangePlanDialog({ open, onClose, to, saving, onConfirm, returnFocus, ...props }: {
   open: boolean
   onClose: () => void
   from: string
@@ -95,7 +96,11 @@ function ChangePlanDialog({ open, onClose, from, to, interval, renews, canceled,
   canceled: boolean
   saving: boolean
   onConfirm: () => void
+  returnFocus: () => HTMLElement | null
 }) {
+  const now = useMemo(() => ({ from: props.from, interval: props.interval, renews: props.renews, canceled: props.canceled }), [props.from, props.interval, props.renews, props.canceled])
+  // The plan behind this changes just before it closes. What it says shouldn't.
+  const { from, interval, renews, canceled } = useLast(open && !saving ? now : null) ?? now
   const upgrade = to === 'unlimited'
   const current = isCurrentPlan(from) ? from : null
   const rows = [
@@ -109,6 +114,7 @@ function ChangePlanDialog({ open, onClose, from, to, interval, renews, canceled,
       open={open}
       onClose={onClose}
       busy={saving}
+      returnFocus={returnFocus}
       title={`Switch to ${plans[to].name}`}
       footer={(
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -158,6 +164,7 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
   const [target, setTarget] = useState<PlanId>('unlimited')
   const [changing, setChanging] = useState(!!upgradeOpen)
   const [busy, setBusy] = useState<string | null>(null)
+  const planTitle = useRef<HTMLHeadingElement>(null)
 
   const subscription = account?.subscription ?? null
   const type = subscription ? account!.plan_type : null
@@ -168,10 +175,12 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
   const pending = schedule.data?.scheduledChanges[0]
   const other: PlanId = type === 'unlimited' ? 'enterprise' : 'unlimited'
 
-  async function manage<T>(action: string, extra: object = {}) {
+  /** Makes the change, then waits for the plan on screen to catch up, so the two never disagree. */
+  async function manage(action: string, extra: object = {}) {
     setBusy(action)
     try {
-      return await request<T>('/api/stripe/manage-subscription', { body: { action, userId, ...extra } })
+      await request('/api/stripe/manage-subscription', { body: { action, userId, ...extra } })
+      await Promise.all([onReload(), schedule.reload()])
     } finally {
       setBusy(null)
     }
@@ -183,7 +192,6 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
       await manage(upgrade ? 'upgrade_immediate' : 'downgrade_end_cycle', { newPriceId: priceIds[target][interval ?? 'yearly'], newPlanType: target })
       setChanging(false)
       toast(upgrade ? 'You’re on Unlimited' : 'Change scheduled', { detail: upgrade ? 'Your new limits are ready to use.' : `You’ll move to ${plans[target].name}${ends ? ` on ${ends}` : ' when this period ends'}.` })
-      await Promise.all([onReload(), schedule.reload()])
     } catch (cause) {
       const excess = cause instanceof RequestError ? Number(cause.data.excessJobs) || 0 : 0
       if (!excess) return void toast('Your plan didn’t change', { tone: 'error', detail: errorText(cause) })
@@ -198,7 +206,7 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
   }
 
   async function cancel() {
-    if (!await confirm({
+    if (busy || !await confirm({
       title: `Cancel ${planName(type)}?`,
       body: <><p>You’ll keep everything until {ends || 'the end of this billing period'}, and you won’t be charged again.</p><p>After that you’ll need a plan or a single post to publish. Your applicants and any credits you bought stay with your account.</p></>,
       action: 'Cancel my plan',
@@ -208,17 +216,18 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
     try {
       await manage('cancel')
       toast('Your plan is canceled', { tone: 'info', detail: ends ? `It’s yours until ${ends}.` : undefined })
-      await Promise.all([onReload(), schedule.reload()])
+      planTitle.current?.focus({ preventScroll: true })
     } catch (cause) {
       toast('Couldn’t cancel your plan', { tone: 'error', detail: errorText(cause) })
     }
   }
 
   async function keep(action: 'reactivate' | 'cancel_scheduled_change') {
+    if (busy) return
     try {
       await manage(action)
       toast(`You’re staying on ${planName(type)}`)
-      await Promise.all([onReload(), schedule.reload()])
+      planTitle.current?.focus({ preventScroll: true })
     } catch (cause) {
       toast('That didn’t go through', { tone: 'error', detail: errorText(cause) })
     }
@@ -269,7 +278,7 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
       <Panel aria-labelledby="plan-title" className="mt-6">
         <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 px-5 pt-5 pb-5 sm:px-6">
           <div>
-            <h2 id="plan-title" className="type-title flex flex-wrap items-center gap-3 text-2xl">{planName(type)}{overdue ? <Badge tone="stop" dot>Payment overdue</Badge> : canceled && <Badge tone="stop" dot>Canceled</Badge>}</h2>
+            <h2 id="plan-title" ref={planTitle} tabIndex={-1} className="type-title flex flex-wrap items-center gap-3 text-2xl">{planName(type)}{overdue ? <Badge tone="stop" dot>Payment overdue</Badge> : canceled && <Badge tone="stop" dot>Canceled</Badge>}</h2>
             <p className="mt-1 text-mute">
               {isCurrentPlan(type) && interval && !canceled && `${rateText(type, interval)}. `}
               {ends && (canceled ? `Yours until ${ends}.` : !overdue && `Renews ${ends}.`)}
@@ -278,7 +287,7 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
           <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
             <Button variant={overdue ? 'accent' : 'outline'} loading={portal.opening} onClick={() => void portal.open()}><CreditCard size={17} aria-hidden="true" />{overdue ? 'Update your card' : 'Payment method'}</Button>
             {canceled ? <Button variant="accent" loading={busy === 'reactivate'} onClick={() => void keep('reactivate')}>Keep my plan</Button>
-              : isCurrentPlan(type) && !pending && !overdue && <Button onClick={() => { setTarget(other); setChanging(true) }}>Switch to {plans[other].name}</Button>}
+              : isCurrentPlan(type) && !pending && !overdue && <Button onClick={() => { if (!busy) { setTarget(other); setChanging(true) } }}>Switch to {plans[other].name}</Button>}
           </div>
         </div>
         {overdue && (
@@ -317,11 +326,11 @@ export function Billing({ userId, account, error, livePosts, checkout, onReload,
 
       {!canceled && (
         <p className="mt-6 text-[0.9375rem] text-mute">
-          Not hiring for a while? <button type="button" onClick={() => void cancel()} className={`${textLink} min-h-11`}>Cancel your plan</button>
+          Not hiring for a while? <button type="button" aria-busy={busy === 'cancel' || undefined} onClick={() => void cancel()} className={`${textLink} min-h-11 aria-busy:cursor-progress aria-busy:no-underline`}>{busy === 'cancel' ? 'Canceling your plan…' : 'Cancel your plan'}</button>
         </p>
       )}
 
-      {isCurrentPlan(type) && <ChangePlanDialog open={changing} onClose={() => setChanging(false)} from={type} to={target} interval={interval ?? 'yearly'} renews={ends} canceled={canceled} saving={!!busy} onConfirm={() => void changePlan()} />}
+      {isCurrentPlan(type) && <ChangePlanDialog open={changing} onClose={() => setChanging(false)} from={type} to={target} interval={interval ?? 'yearly'} renews={ends} canceled={canceled} saving={!!busy} onConfirm={() => void changePlan()} returnFocus={() => (pending ? planTitle.current : null)} />}
     </>
   )
 }
