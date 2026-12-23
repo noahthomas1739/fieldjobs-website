@@ -13,6 +13,8 @@
     "leads:health": "node scripts/lead-gen-health.js",
     "leads:boards": "node scripts/board-employers.js",
     "site:smoke": "node scripts/site-smoke.js",
+    "emails:build": "node scripts/build-auth-emails.js",
+    "emails:check": "node scripts/build-auth-emails.js --check",
     "automation:all": "npm run jobs:aggregate && npm run leads:generate && npm run emails:send",
     "typecheck": "next typegen && tsc --noEmit"
   },
