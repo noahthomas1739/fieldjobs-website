@@ -1,5 +1,5 @@
 import { normalizeJobType } from '@/lib/jobs'
-import { createSupabaseRouteClient } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 import { NextResponse } from 'next/server'
 
@@ -153,7 +153,7 @@ export async function POST(request) {
     }
 
     // Update user profile to mark free job as used
-    const { error: updateError } = await supabase
+    const { error: updateError } = await createSupabaseAdminClient()
       .from('profiles')
       .update({ has_used_free_job: true })
       .eq('id', userId)

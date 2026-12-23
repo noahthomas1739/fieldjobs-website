@@ -1,4 +1,4 @@
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 // app/api/purchase-credits/route.js
 import { NextResponse } from 'next/server'
@@ -50,7 +50,7 @@ export async function POST(request) {
       })
       customerId = customer.id
       
-      await supabase
+      await createSupabaseAdminClient()
         .from('profiles')
         .update({ stripe_customer_id: customerId })
         .eq('id', user.id)

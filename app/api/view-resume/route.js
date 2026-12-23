@@ -1,4 +1,4 @@
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { NextResponse } from 'next/server'
 
 export async function GET(request) {
@@ -56,7 +56,7 @@ export async function GET(request) {
         }
         
         // Deduct credit and record unlock
-        const { error: deductError } = await supabase
+        const { error: deductError } = await createSupabaseAdminClient()
           .from('profiles')
           .update({ resume_credits: employer.resume_credits - 1 })
           .eq('id', employerId)

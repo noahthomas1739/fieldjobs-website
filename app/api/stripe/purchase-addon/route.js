@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe-server'
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 
 export async function POST(request) {
@@ -51,7 +51,7 @@ export async function POST(request) {
       })
       customerId = customer.id
       
-      await supabase
+      await createSupabaseAdminClient()
         .from('profiles')
         .update({ stripe_customer_id: customerId })
         .eq('id', user.id)
