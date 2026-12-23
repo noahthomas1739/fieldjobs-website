@@ -1,4 +1,4 @@
-import type { Job } from './listings'
+import { isOpen, type Job } from './listings'
 import type { PlanId } from './plans'
 
 export type Applicant = {
@@ -39,7 +39,7 @@ export type Account = {
 export type Analytics = {
   totalViews: number
   totalApplications: number
-  jobDetails: { jobId: number | string; jobTitle: string; views: number; applications: number }[]
+  jobDetails: { jobId: number | string; jobTitle: string; ended: boolean; views: number; applications: number }[]
   daily: { date: string; views: number; applications: number }[]
 }
 
@@ -60,16 +60,12 @@ export const isUnlimited = (limit: number) => limit >= UNLIMITED
 
 const DAY = 86_400_000
 
-/** When a post leaves search. Free posts run on their own clock. */
-export const endsAt = (job: Job) => (job.isFreeJob ? job.freeJobExpiresAt : job.expiresAt) ?? null
-
 const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0)
 
 /** Calendar days until a post ends: 0 if that is today, negative once it has ended, null when it has no end date. */
 export function daysLeft(job: Job, now = Date.now()) {
   if (job.status === 'expired') return -1
-  const end = endsAt(job)
-  const time = end ? new Date(end).getTime() : NaN
+  const time = job.expiresAt ? new Date(job.expiresAt).getTime() : NaN
   if (Number.isNaN(time)) return null
   // Rounded, because a day is 23 or 25 hours long when the clocks change.
   return time < now ? -1 : Math.round((midnight(time) - midnight(now)) / DAY)
@@ -83,6 +79,9 @@ export function endsText(job: Job) {
 }
 
 export const hasEnded = (job: Job) => (daysLeft(job) ?? 0) < 0
+
+/** Out of search with time still left. The old site had a pause button, and these can be put back. */
+export const isPaused = (job: Job) => !isOpen(job) && !hasEnded(job)
 
 export const nameOf = (person: Pick<Applicant, 'first_name' | 'last_name' | 'email'>) =>
   [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || person.email || 'Applicant'

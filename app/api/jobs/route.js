@@ -1,8 +1,27 @@
-import { isOverdue } from '@/lib/employer'
 import { deleteJob, normalizeJobType } from '@/lib/jobs'
+import { isOpen } from '@/lib/listings'
+import { fullRun } from '@/lib/post-end'
 import { byNewest, fetchExternalJobs, toEmployerListing } from '@/lib/public-jobs'
-import { currentSubscription, postAllowance } from '@/lib/subscriptions'
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { publishingBlock } from '@/lib/subscriptions'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
+
+/** An employer's own posts: the ones that are up and the ones whose time ran out. */
+async function ownPosts(supabase, userId, limit) {
+  const denied = await checkAccount(supabase, userId)
+  if (denied) return denied
+
+  // Visitors can't read a post once it has ended, but its owner still needs it.
+  const { data, error } = await createSupabaseAdminClient()
+    .from('jobs')
+    .select('*')
+    .eq('employer_id', userId)
+    .or('active.eq.true,status.eq.expired')
+    .neq('status', 'deleted')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return Response.json({ success: true, jobs: data.map(toEmployerListing), count: data.length })
+}
 
 export async function GET(request) {
   try {
@@ -18,55 +37,33 @@ export async function GET(request) {
     const industry = searchParams.get('industry') || ''
     const urgent = searchParams.get('urgent')
     const limit = parseInt(searchParams.get('limit')) || 50
+    if (userId) return await ownPosts(supabase, userId, limit)
 
-    // Build the query - include new featured/urgent columns
+    // Featured jobs come first, then the newest
     let query = supabase
       .from('jobs')
-      .select('*, is_featured, featured_until, is_urgent, urgent_until')
+      .select('*')
+      .eq('active', true)
+      .order('is_featured', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(limit)
 
-    // Handle userId for dashboard vs public listings
-    if (userId) {
-      // For employer dashboard - get user's active jobs only
-      query = query.eq('employer_id', userId)
-      query = query.eq('active', true) // Only show active jobs
-      query = query.neq('status', 'deleted') // Exclude deleted jobs
-      // Sort by creation date for dashboard
-      query = query.order('created_at', { ascending: false })
-    } else {
-      // For public listings - only active jobs
-      query = query.eq('active', true)
-      // Sort featured jobs first, then by creation date for public
-      query = query
-        .order('is_featured', { ascending: false })
-        .order('created_at', { ascending: false })
+    if (search) {
+      query = query.or(`title.ilike.%${search}%,company.ilike.%${search}%,description.ilike.%${search}%`)
     }
-
-    // Apply filters (only for public listings)
-    if (!userId) {
-      if (search) {
-        query = query.or(`title.ilike.%${search}%,company.ilike.%${search}%,description.ilike.%${search}%`)
-      }
-      
-      if (region) {
-        query = query.eq('region', region)
-      }
-      
-      if (jobType) {
-        query = query.eq('job_type', jobType)
-      }
-      
-      if (industry) {
-        query = query.eq('primary_industry', industry)
-      }
-      
-      if (urgent === 'true') {
-        // Check both old urgent column and new is_urgent column
-        query = query.or('urgent.eq.true,is_urgent.eq.true')
-      }
+    if (region) {
+      query = query.eq('region', region)
     }
-    
-    // Apply limit
-    query = query.limit(limit)
+    if (jobType) {
+      query = query.eq('job_type', jobType)
+    }
+    if (industry) {
+      query = query.eq('primary_industry', industry)
+    }
+    if (urgent === 'true') {
+      // Check both old urgent column and new is_urgent column
+      query = query.or('urgent.eq.true,is_urgent.eq.true')
+    }
 
     const { data: jobs, error } = await query
 
@@ -76,14 +73,15 @@ export async function GET(request) {
     }
 
     // Public listings also include jobs gathered from external sources
-    const externalJobs = userId ? [] : await fetchExternalJobs(supabase, limit)
-    const allJobs = [...jobs.map(toEmployerListing), ...externalJobs].sort(byNewest)
+    const externalJobs = await fetchExternalJobs(supabase, limit)
+    const posts = jobs.map(toEmployerListing).filter((job) => isOpen(job))
+    const allJobs = [...posts, ...externalJobs].sort(byNewest)
 
     return Response.json({ 
       jobs: allJobs,
-      success: true, // Add for dashboard compatibility
+      success: true,
       total: allJobs.length,
-      count: allJobs.length // Add for dashboard compatibility
+      count: allJobs.length
     })
   } catch (error) {
     console.error('Server error:', error)
@@ -120,7 +118,6 @@ export async function POST(request) {
       benefits,
       urgent = false,
       highPriority = false,
-      expiresAt,
       // New featured/urgent parameters
       isFeatured = false,
       featuredUntil = null,
@@ -136,24 +133,8 @@ export async function POST(request) {
     if (denied) return denied
 
     // The free post has an endpoint of its own, and never uses up a paid slot
-    const { data: activeJobs, error: activeError } = await supabase
-      .from('jobs')
-      .select('id, is_free_job')
-      .eq('employer_id', finalEmployerId)
-      .eq('active', true)
-    if (activeError) throw activeError
-    const paidJobsCount = activeJobs.filter((job) => !job.is_free_job).length
-
-    const subscription = await currentSubscription(supabase, finalEmployerId)
-    const { limit } = await postAllowance(supabase, finalEmployerId, subscription)
-
-    if (paidJobsCount >= limit) {
-      return Response.json({
-        error: isOverdue(subscription) ? 'Your last payment didn’t go through, so your plan can’t publish yet'
-          : limit ? `All ${limit} of your posts are live` : 'You need a plan or a single post to publish',
-        needsUpgrade: true
-      }, { status: 403 })
-    }
+    const block = await publishingBlock(supabase, finalEmployerId)
+    if (block) return Response.json({ error: block, needsUpgrade: true }, { status: 403 })
 
     // Validate required fields (removed contactEmail/contactPhone as employers reach out to seekers)
     if (!finalEmployerId || !title || !company || !description || !region || !hourlyRate) {
@@ -187,7 +168,7 @@ export async function POST(request) {
         urgent: urgent, // Keep old urgent for backward compatibility
         high_priority: highPriority,
         popular: false,
-        expiry_date: expiresAt || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days default
+        expiry_date: fullRun(),
         payment_type: 'single',
         cost_description: hourlyRate,
         status: 'active',

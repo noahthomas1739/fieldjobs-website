@@ -48,6 +48,10 @@ export function Facts({ rows }: { rows: readonly (readonly [label: string, value
   )
 }
 
+export const List = ({ items }: { items: readonly string[] }) => (
+  <ul style={{ ...text, padding: '0 0 0 20px' }}>{items.map((item, index) => <li key={index} style={{ margin: '0 0 4px', color: color.ink, fontWeight: 600 }}>{item}</li>)}</ul>
+)
+
 export const Quote = ({ children }: { children: ReactNode }) => (
   <Text style={{ ...text, margin: '20px 0 24px', padding: '2px 0 2px 18px', borderLeft: `3px solid ${color.plateEdge}`, color: color.ink, whiteSpace: 'pre-wrap' }}>{children}</Text>
 )

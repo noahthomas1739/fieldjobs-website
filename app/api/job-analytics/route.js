@@ -1,114 +1,77 @@
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { readAll, readFor } from '@/lib/read-all'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 const DAYS = 30
+const DAY = 86_400_000
 
 /** Empty daily totals, oldest first, so days with no activity still show as zero. */
 function lastDays(count) {
   return Array.from({ length: count }, (_, index) => ({
-    date: new Date(Date.now() - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10),
+    date: new Date(Date.now() - (count - 1 - index) * DAY).toISOString().slice(0, 10),
     views: 0,
     applications: 0,
   }))
 }
 
+function countBy(rows, key) {
+  const counts = new Map()
+  for (const row of rows) counts.set(row[key], (counts.get(row[key]) ?? 0) + 1)
+  return counts
+}
+
+/** Views and applicants for the posts that are up, and for the ones that ended in the last 30 days. */
 export async function GET(request) {
+  const userId = new URL(request.url).searchParams.get('userId')
+  if (!userId) return Response.json({ error: 'User ID required' }, { status: 400 })
+
+  const denied = await checkAccount(await createSupabaseRouteClient(), userId)
+  if (denied) return denied
+
   try {
-    const supabase = await createSupabaseRouteClient()
-
-    const { searchParams } = new URL(request.url)
-    const userId = searchParams.get('userId')
-
-    if (!userId) {
-      return Response.json({ error: 'User ID required' }, { status: 400 })
-    }
-
-    const denied = await checkAccount(supabase, userId)
-    if (denied) return denied
-
-    // Get user's jobs
-    const { data: jobs, error: jobsError } = await supabase
+    // Visitors can't read a post once it has ended, but its owner still wants its numbers.
+    const database = createSupabaseAdminClient()
+    const since = new Date(Date.now() - DAYS * DAY).toISOString()
+    const jobs = await readAll(() => database
       .from('jobs')
-      .select('id, title, created_at')
+      .select('id, title, status')
       .eq('employer_id', userId)
-      .eq('active', true)
+      .or(`active.eq.true,and(status.eq.expired,deactivated_date.gte.${since})`)
+      .order('id'))
 
-    if (jobsError) {
-      console.error('❌ Error fetching jobs:', jobsError)
-      console.error('❌ User ID:', userId)
-      console.error('❌ Error details:', {
-        code: jobsError.code,
-        message: jobsError.message,
-        details: jobsError.details,
-        hint: jobsError.hint
-      })
-      return Response.json({ error: 'Failed to fetch jobs', details: jobsError.message }, { status: 500 })
-    }
+    const ids = jobs.map((job) => job.id)
+    const [applications, views] = await Promise.all([
+      readFor(ids, (group) => database.from('applications').select('id, job_id, created_at').in('job_id', group).order('id')),
+      readFor(ids, (group) => database.from('job_views').select('id, job_id, viewed_at').in('job_id', group).order('id')),
+    ])
 
-    const analytics = {
-      totalViews: 0,
-      totalApplications: 0,
-      activeJobs: jobs?.length || 0,
-      jobDetails: [],
-      daily: lastDays(DAYS)
-    }
-    const days = new Map(analytics.daily.map((day) => [day.date, day]))
-    const count = (key, date) => {
+    const daily = lastDays(DAYS)
+    const days = new Map(daily.map((day) => [day.date, day]))
+    const add = (key, date) => {
       const day = days.get(String(date || '').slice(0, 10))
       if (day) day[key] += 1
     }
-    
-    for (const job of jobs || []) {
-      // Get application count for this job
-      const { data: applications, error: appError } = await supabase
-        .from('applications')
-        .select('id, created_at, status')
-        .eq('job_id', job.id)
-      
-      if (appError) {
-        console.error('Error fetching applications:', appError)
-        continue
-      }
+    for (const view of views) add('views', view.viewed_at)
+    for (const application of applications) add('applications', application.created_at)
 
-      // Get view count for this job
-      let jobViews = 0
-      try {
-        const { data: views, error: viewsError } = await supabase
-          .from('job_views')
-          .select('id, viewed_at')
-          .eq('job_id', job.id)
-        
-        if (viewsError) {
-          // If table doesn't exist, just use 0 views
-          jobViews = 0
-        } else {
-          jobViews = views?.length || 0
-          for (const view of views || []) count('views', view.viewed_at)
-        }
-      } catch (error) {
-        jobViews = 0
-      }
-
-      const jobApplications = applications?.length || 0
-      for (const application of applications || []) count('applications', application.created_at)
-
-      analytics.totalViews += jobViews
-      analytics.totalApplications += jobApplications
-      
-      analytics.jobDetails.push({
-        jobId: job.id,
-        jobTitle: job.title,
-        views: jobViews,
-        applications: jobApplications,
-        applicationRate: jobViews > 0 ? Math.round((jobApplications / jobViews) * 100) : 0
-      })
-    }
-
-    return Response.json({ 
-      success: true, 
-      analytics 
+    const viewed = countBy(views, 'job_id')
+    const applied = countBy(applications, 'job_id')
+    return Response.json({
+      success: true,
+      analytics: {
+        totalViews: views.length,
+        totalApplications: applications.length,
+        jobDetails: jobs.map((job) => ({
+          jobId: job.id,
+          jobTitle: job.title,
+          ended: job.status === 'expired',
+          views: viewed.get(job.id) ?? 0,
+          applications: applied.get(job.id) ?? 0,
+        })),
+        daily,
+      },
     })
   } catch (error) {
-    console.error('Server error:', error)
-    return Response.json({ error: 'Internal server error' }, { status: 500 })
+    console.error('Analytics failed:', error)
+    return Response.json({ error: 'Failed to load analytics' }, { status: 500 })
   }
 }

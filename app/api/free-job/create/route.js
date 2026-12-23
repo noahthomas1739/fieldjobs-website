@@ -1,5 +1,6 @@
 import { normalizeJobType } from '@/lib/jobs'
 import { createSupabaseRouteClient } from '@/lib/supabase-server'
+import { FREE_POST_DAYS } from '@/lib/plans'
 import { ensureProfileRow } from '@/lib/profile'
 import { NextResponse } from 'next/server'
 
@@ -58,7 +59,7 @@ export async function POST(request) {
     }
 
     const expirationDate = new Date()
-    expirationDate.setDate(expirationDate.getDate() + 90)
+    expirationDate.setDate(expirationDate.getDate() + FREE_POST_DAYS)
 
     // Prepare job data with multiple fallback attempts
     const baseJobData = {
@@ -171,7 +172,7 @@ export async function POST(request) {
       success: true,
       job: finalJob,
       expiresAt: expirationDate.toISOString(),
-      message: 'Congratulations! Your first job is now posted FREE for 90 days!'
+      message: `Congratulations! Your first job is now posted FREE for ${FREE_POST_DAYS} days!`
     })
   } catch (error) {
     console.error('💥 Unexpected error in free job creation:', error)

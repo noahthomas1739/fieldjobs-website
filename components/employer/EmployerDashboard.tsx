@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DashboardSkeleton, SectionHeader, SectionSkeleton, Shell, type Section } from '@/components/dashboard/Shell'
 import { Button, ButtonLink } from '@/components/ui/Button'
+import { useConfirm } from '@/components/ui/Confirm'
 import { EmptyState, Initials, Panel, Skeleton } from '@/components/ui/Display'
 import { onDemand, Opening, usePreload } from '@/components/ui/onDemand'
 import { toast } from '@/components/ui/Toast'
@@ -17,10 +18,11 @@ import { useResource } from '@/hooks/useResource'
 import { accountTypeOf } from '@/lib/account'
 import { hasEnded, isOverdue, isUnlimited, type Account, type Analytics as Numbers, type Applicant, type Company } from '@/lib/employer'
 import { errorText, request } from '@/lib/http'
-import { isStarted, readDraft } from '@/lib/job-draft'
+import { draftFrom, isStarted, readDraft, writeDraft } from '@/lib/job-draft'
 import type { Job } from '@/lib/listings'
-import { planName, type JobFeature } from '@/lib/plans'
+import { planName, POST_DAYS, type JobFeature } from '@/lib/plans'
 import { stageOf } from '@/lib/stages'
+import { longDate } from '@/lib/text'
 import { goToTab } from '@/lib/url'
 import type { Allowance } from './JobComposer'
 import type { JobCounts } from './Jobs'
@@ -78,6 +80,7 @@ function Desk({ user }: { user: User }) {
   const profile = useResource<{ profile: Company | null }>(`/api/profile?userId=${userId}`)
   const prompts = useResource<{ prompts: { id: string | number; prompt_type: string; jobs?: { title?: string } | null }[] }>(`/api/free-job/upgrade-prompts?userId=${userId}`, { every: 60_000 })
   const people = useApplicants(userId, openApplicant)
+  const confirm = useConfirm()
   const checkout = useCheckout(userId)
   const portal = useBillingPortal(userId)
 
@@ -112,7 +115,7 @@ function Desk({ user }: { user: User }) {
   }, [jobs, numbers.data, numbers.loading, people.applicants, people.loading])
 
   // The server has the last word on publishing. This only shapes what the page says beforehand.
-  const used = jobs.filter((job) => !job.isFreeJob).length
+  const used = jobs.filter((job) => !job.isFreeJob && !hasEnded(job)).length
   const limit = account?.active_jobs_limit ?? 0
   const overdue = isOverdue(account?.subscription)
   const allowance: Allowance = offer.data?.eligible ? { kind: 'free' }
@@ -156,14 +159,27 @@ function Desk({ user }: { user: User }) {
     for (const wait of [1500, 4000, 9000]) setTimeout(() => void refresh(), wait)
   })
 
-  async function renew(job: Job) {
+  /** Renewing starts a post's 60 days again. Resuming lifts a pause from the old site. */
+  async function putBack(job: Job, action: 'renew' | 'resume') {
     try {
-      await request('/api/jobs/edit', { method: 'PATCH', body: { jobId: job.id, userId, status: 'active' } })
-      toast('Renewed for 30 days', { detail: job.title })
+      await request('/api/jobs/edit', { method: 'PATCH', body: { jobId: job.id, userId, action } })
+      toast(action === 'renew' ? `Renewed for ${POST_DAYS} days` : 'Back in search', { detail: job.title })
       await refresh()
     } catch (error) {
-      toast('Couldn’t renew that post', { tone: 'error', detail: errorText(error) })
+      toast(action === 'renew' ? 'Couldn’t renew that post' : 'Couldn’t put that post back', { tone: 'error', detail: errorText(error) })
     }
+  }
+
+  /** Starts a new post from an earlier one. */
+  async function repost(job: Job) {
+    const draft = startedDraft()
+    if (draft && !await confirm({
+      title: 'Replace your draft?',
+      body: `You have an unfinished post${draft.title ? `, “${draft.title}”` : ''}. Starting from “${job.title}” replaces it.`,
+      action: 'Replace it',
+    })) return
+    writeDraft({ ...draftFrom(job), startDate: '' })
+    compose()
   }
 
   const prompt = prompts.data?.prompts.find(({ prompt_type }) => prompt_type === 'first_application')
@@ -211,9 +227,12 @@ function Desk({ user }: { user: User }) {
           companyName={companyName} jobs={jobs} counts={counts} people={people} analytics={numbers.data?.analytics ?? null} account={account} used={used} allowance={allowance} draft={startedDraft()}
           prompt={prompt ? { id: prompt.id, title: prompt.jobs?.title ?? 'Your free post' } : null}
           onSection={goTo} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onApplicant={openApplicant}
-          onBoost={(job) => setBoost({ job, feature: 'featured' })} onRenew={(job) => void renew(job)} onDismissPrompt={dismissPrompt}
+          onBoost={(job) => setBoost({ job, feature: 'featured' })} onRenew={(job) => void putBack(job, 'renew')} onResume={(job) => void putBack(job, 'resume')} onRepost={(job) => void repost(job)} onDismissPrompt={dismissPrompt}
         />
       )
+    }
+    if (composing && editing && hasEnded(editing)) {
+      return <><SectionHeader title="Edit post" /><Panel as="div" className="mt-6"><EmptyState title={`${editing.title} has ended`} action={<><Button onClick={() => void repost(editing)}>Post it again</Button><Button variant="outline" onClick={() => goTo('jobs')}>Go to your job posts</Button></>}>It left search on {longDate(editing.expiresAt)}. You can start a new post from it, with everything filled in.</EmptyState></Panel></>
     }
     if (composing && editId && !editing) {
       return <><SectionHeader title="Edit post" /><Panel as="div" className="mt-6"><EmptyState title="That post isn’t here anymore" action={<Button onClick={() => goTo('jobs')}>Go to your job posts</Button>}>It may have been taken down.</EmptyState></Panel></>
@@ -238,7 +257,7 @@ function Desk({ user }: { user: User }) {
     if (celebrating) {
       return <Published job={celebrating.job} free={celebrating.free} onBoost={(feature) => setBoost({ job: celebrating.job, feature })} onAnother={() => compose()} onClose={() => { setPublished(null); goTo('jobs') }} />
     }
-    return <Jobs jobs={jobs} counts={counts} planned={!!account?.subscription && !overdue} free={allowance.kind === 'free'} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onBoost={(job) => setBoost({ job, feature: job.isFeatured ? 'urgent' : 'featured' })} onRenew={(job) => void renew(job)} onChanged={() => void refresh()} />
+    return <Jobs jobs={jobs} counts={counts} planned={!!account?.subscription && !overdue} free={allowance.kind === 'free'} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onBoost={(job) => setBoost({ job, feature: job.isFeatured ? 'urgent' : 'featured' })} onRenew={(job) => void putBack(job, 'renew')} onResume={(job) => void putBack(job, 'resume')} onRepost={(job) => void repost(job)} onChanged={() => void refresh()} />
   }
 
   return (

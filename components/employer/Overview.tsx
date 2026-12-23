@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, CalendarClock, ChevronRight, CreditCard, FilePenLine, MessageSquareOff, PartyPopper, Plus, X, type LucideIcon } from 'lucide-react'
+import { ArrowRight, CalendarClock, CalendarX2, ChevronRight, CirclePause, CreditCard, FilePenLine, MessageSquareOff, PartyPopper, Plus, X, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Horizon } from '@/components/brand/Horizon'
 import { SectionHeader } from '@/components/dashboard/Shell'
@@ -9,11 +9,11 @@ import { copyJobLink } from '@/components/jobs/share'
 import { Button, buttonClass, textLink } from '@/components/ui/Button'
 import { cn } from '@/components/ui/cn'
 import { Badge, EmptyState, Initials, Meter, Panel, Skeleton } from '@/components/ui/Display'
-import { appliedAt, daysLeft, hasEnded, isOverdue, isUnlimited, nameOf, type Account, type Analytics, type Applicant } from '@/lib/employer'
+import { appliedAt, daysLeft, hasEnded, isOverdue, isPaused, isUnlimited, nameOf, type Account, type Analytics, type Applicant } from '@/lib/employer'
 import { listingFrom, type JobDraft } from '@/lib/job-draft'
-import { agoText, isUrgent, postedDays, type Job } from '@/lib/listings'
+import { agoText, isOpen, isUrgent, postedDays, type Job } from '@/lib/listings'
 import { toIndustryId } from '@/lib/options'
-import { FREE_POST_DAYS, planName } from '@/lib/plans'
+import { FREE_POST_DAYS, planName, POST_DAYS } from '@/lib/plans'
 import { stage, stageOf } from '@/lib/stages'
 import { longDate, plural } from '@/lib/text'
 import type { Allowance } from './JobComposer'
@@ -154,7 +154,7 @@ function FirstPost({ companyName, draft, free, onCompose, onSearch }: { companyN
   )
 }
 
-export function Overview({ companyName, jobs, counts, people, analytics, account, used, allowance, draft, prompt, onSection, onCompose, onApplicants, onApplicant, onBoost, onRenew, onDismissPrompt }: {
+export function Overview({ companyName, jobs, counts, people, analytics, account, used, allowance, draft, prompt, onSection, onCompose, onApplicants, onApplicant, onBoost, onRenew, onResume, onRepost, onDismissPrompt }: {
   companyName: string
   jobs: Job[]
   counts: JobCounts | null
@@ -172,9 +172,11 @@ export function Overview({ companyName, jobs, counts, people, analytics, account
   onApplicant: (applicant: Applicant) => void
   onBoost: (job: Job) => void
   onRenew: (job: Job) => void
+  onResume: (job: Job) => void
+  onRepost: (job: Job) => void
   onDismissPrompt: (id: string | number) => void
 }) {
-  const live = jobs.filter((job) => !hasEnded(job))
+  const live = jobs.filter(isOpen)
   const { applicants } = people
   const free = allowance.kind === 'free'
   if (!jobs.length && !applicants.length && !people.loading && !people.error) return <FirstPost companyName={companyName} draft={draft} free={free} onCompose={() => onCompose()} onSearch={() => onSection('resume-search')} />
@@ -196,8 +198,19 @@ export function Overview({ companyName, jobs, counts, people, analytics, account
     tasks.push({
       id: `ends-${job.id}`, Icon: CalendarClock, title: <>{job.title} ends {when}</>,
       ...(planned && !job.isFreeJob
-        ? { detail: 'Renew it to keep it up for 30 more days.', action: 'Renew', onAction: () => onRenew(job) }
-        : { detail: job.isFreeJob ? 'To keep hiring after that, choose a plan or buy a single post.' : 'It leaves search after that.', action: job.isFreeJob ? 'See plans' : 'See post', onAction: () => onSection(job.isFreeJob ? 'billing' : 'jobs') }),
+        ? { detail: `Renew it to stay up for another ${POST_DAYS} days.`, action: 'Renew', onAction: () => onRenew(job) }
+        : { detail: 'After that you can post it again on a plan or as a single post.', action: planned ? 'See post' : 'See plans', onAction: () => onSection(planned ? 'jobs' : 'billing') }),
+    })
+  }
+  for (const job of jobs.filter(isPaused)) tasks.push({ id: `paused-${job.id}`, Icon: CirclePause, title: <>{job.title} is paused</>, detail: 'It’s out of search, and its time is still running down.', action: 'Put it back', onAction: () => onResume(job) })
+  const justEnded = jobs.filter((job) => hasEnded(job) && Date.now() - Date.parse(job.expiresAt ?? '') < 7 * 86_400_000)
+  if (justEnded.length > 2) tasks.push({ id: 'ended', Icon: CalendarX2, title: `${justEnded.length} of your posts have ended`, detail: 'They’re out of search. You can put up the ones you’re still hiring for again.', action: 'See them', onAction: () => onSection('jobs') })
+  else for (const job of justEnded) {
+    const renewable = planned && !job.isFreeJob
+    tasks.push({
+      id: `ended-${job.id}`, Icon: CalendarX2, title: <>{job.title} has ended</>,
+      detail: `It left search on ${longDate(job.expiresAt)}. ${renewable ? `Renew it for another ${POST_DAYS} days if you’re still hiring.` : 'If you’re still hiring, start a new post from it.'}`,
+      action: renewable ? 'Renew' : 'Post again', onAction: () => (renewable ? onRenew(job) : onRepost(job)),
     })
   }
   if (prompt) tasks.push({ id: 'first', Icon: PartyPopper, title: <>{prompt.title} got its first applicant</>, detail: 'Ready to hire for more roles? A plan keeps several posts live at once.', action: 'See plans', onAction: () => { onDismissPrompt(prompt.id); onSection('billing') }, onDismiss: () => onDismissPrompt(prompt.id) })

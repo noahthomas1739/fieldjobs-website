@@ -2,6 +2,7 @@ import {
   durationLabel, industryLabel, jobTypeLabel, matchesExperience, regionLabel, regionShort, toIndustryId, toRegionId,
   type IndustryId, type RegionId,
 } from './options'
+import { isPast } from './post-end'
 
 export type Job = {
   id: string | number
@@ -15,6 +16,7 @@ export type Job = {
   created_at?: string
   start_date?: string | null
   status?: string
+  /** When a post leaves search. Imported listings come down when their source drops them instead. */
   expiresAt?: string | null
   industry?: string
   jobType?: string
@@ -27,7 +29,6 @@ export type Job = {
   featuredUntil?: string | null
   urgentUntil?: string | null
   isFreeJob?: boolean
-  freeJobExpiresAt?: string | null
   isExternal?: boolean
   salaryMin?: number | null
   salaryMax?: number | null
@@ -140,10 +141,8 @@ export const jobPath = (job: Pick<Job, 'id'>) => `/?job=${encodeURIComponent(Str
 /** Includes listings marked urgent before it became a paid upgrade. */
 export const isUrgent = (job: Job) => !!job.isUrgent || !!job.badges?.includes('urgent')
 
-export function isOpen(job: Job, now = Date.now()) {
-  return job.status === 'active' &&
-    (!job.isFreeJob || !job.freeJobExpiresAt || new Date(job.freeJobExpiresAt).getTime() > now)
-}
+/** In search, and taking applications. */
+export const isOpen = (job: Job) => job.status === 'active' && (!!job.isExternal || !isPast(job.expiresAt))
 
 /** The rows of a job's data plate, skipping anything the listing leaves out. */
 export function jobFacts(job: Job): { label: string; value: string }[] {

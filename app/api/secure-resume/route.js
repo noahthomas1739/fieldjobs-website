@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
@@ -21,7 +21,8 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
-    const query = supabase
+    // Also for posts that have ended, which visitors can't read.
+    const query = createSupabaseAdminClient()
       .from('applications')
       .select('resume_url, first_name, last_name, jobs!inner(employer_id)')
       .eq('jobs.employer_id', user.id)

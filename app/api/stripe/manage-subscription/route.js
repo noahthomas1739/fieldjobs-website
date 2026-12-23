@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getBillingHistory } from '@/lib/billing-history'
 import { billingStripe as stripe } from '@/lib/stripe-server'
-import { planRecords, subscriptionRecord } from '@/lib/subscriptions'
+import { planRecords, postsInUse, subscriptionRecord } from '@/lib/subscriptions'
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
@@ -278,32 +278,22 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
     }
 
     // Check if user has more active jobs than new plan allows
-    const { data: activeJobs, error: jobsError } = await supabase
-      .from('jobs')
-      .select('id, is_free_job')
-      .eq('employer_id', validSubscription.user_id)
-      .eq('active', true)
-      .neq('status', 'deleted')
-    
-    if (!jobsError && activeJobs) {
-      // The free post never counts toward a plan
-      const activeJobCount = activeJobs.filter((job) => !job.is_free_job).length
-      const newJobLimit = planRecords[newPlanType].active_jobs_limit
+    const activeJobCount = await postsInUse(supabase, validSubscription.user_id)
+    const newJobLimit = planRecords[newPlanType].active_jobs_limit
 
-      if (activeJobCount > newJobLimit) {
-        const excessJobs = activeJobCount - newJobLimit
-        return NextResponse.json({
-          success: false,
-          error: 'Too many active jobs',
-          message: `You currently have ${activeJobCount} active job${activeJobCount > 1 ? 's' : ''}, but the ${newPlanType} plan only allows ${newJobLimit}. Please deactivate ${excessJobs} job${excessJobs > 1 ? 's' : ''} before downgrading.`,
-          activeJobCount,
-          newJobLimit,
-          excessJobs,
-          requiresAction: true
-        }, { status: 400 })
-      }
+    if (activeJobCount > newJobLimit) {
+      const excessJobs = activeJobCount - newJobLimit
+      return NextResponse.json({
+        success: false,
+        error: 'Too many active jobs',
+        message: `You currently have ${activeJobCount} active job${activeJobCount > 1 ? 's' : ''}, but the ${newPlanType} plan only allows ${newJobLimit}. Please deactivate ${excessJobs} job${excessJobs > 1 ? 's' : ''} before downgrading.`,
+        activeJobCount,
+        newJobLimit,
+        excessJobs,
+        requiresAction: true
+      }, { status: 400 })
     }
-    
+
     // Get period end from subscription
     const effectiveDate = subscriptionRecord(stripeSubscription).current_period_end
     

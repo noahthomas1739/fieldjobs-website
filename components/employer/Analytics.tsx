@@ -128,7 +128,7 @@ function ByPost({ posts, onApplicants }: { posts: Data['jobDetails']; onApplican
   const most = (field: 'views' | 'applications') => Math.max(...posts.map((post) => post[field]))
   return (
     <Panel aria-labelledby="by-post" className="mt-5">
-      <h2 id="by-post" className="type-heading px-5 pt-5 text-lg sm:px-6">Each live post, since it went up</h2>
+      <h2 id="by-post" className="type-heading px-5 pt-5 text-lg sm:px-6">Each post, since it went up</h2>
       <div role="table" aria-labelledby="by-post" className="mt-3">
         <div role="row" className={cn(columns, 'type-label border-b border-line px-5 pb-2 text-sm text-mute max-md:sr-only sm:px-6')}>
           <span role="columnheader">Post</span><span role="columnheader">Views</span><span role="columnheader">Applicants</span><span role="columnheader" className="text-right">Applied</span>
@@ -136,7 +136,8 @@ function ByPost({ posts, onApplicants }: { posts: Data['jobDetails']; onApplican
         {sorted.map((post) => (
           <div role="row" key={post.jobId} className={cn(columns, 'items-center gap-y-2 border-b border-hair px-5 py-3.5 last:border-0 sm:px-6')}>
             <div role="rowheader" className="min-w-0">
-              {post.applications ? <button type="button" onClick={() => onApplicants(post.jobId)} className="min-h-9 text-left font-medium text-ink transition-colors hover:text-brand-700 pointer-coarse:min-h-11">{post.jobTitle}</button> : <span className="flex min-h-9 items-center font-medium text-ink">{post.jobTitle}</span>}
+              {post.applications ? <button type="button" onClick={() => onApplicants(post.jobId)} className="min-h-9 text-left font-medium text-ink transition-colors hover:text-brand-700 pointer-coarse:min-h-11">{post.jobTitle}</button> : <span className={cn('flex items-center font-medium text-ink', !post.ended && 'min-h-9')}>{post.jobTitle}</span>}
+              {post.ended && <span className="type-label block text-sm text-mute">Ended</span>}
             </div>
             <Bar value={post.views} max={most('views')} label="views" className="max-md:before:type-label max-md:before:w-20 max-md:before:shrink-0 max-md:before:text-sm max-md:before:text-mute max-md:before:content-['Views']" />
             <Bar value={post.applications} max={most('applications')} label="applicants" className="max-md:before:type-label max-md:before:w-20 max-md:before:shrink-0 max-md:before:text-sm max-md:before:text-mute max-md:before:content-['Applicants']" />
