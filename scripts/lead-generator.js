@@ -6,6 +6,15 @@
 
 const dns = require('dns').promises;
 const config = require('./config');
+const {
+  PROVIDERS,
+  ProviderError,
+  getProviderStatuses,
+  providerLimit,
+  scoreEmail,
+  getBaseDomain,
+  sleep,
+} = require('./email-finders');
 const { createClient } = require('@supabase/supabase-js');
 const Anthropic = require('@anthropic-ai/sdk');
 
@@ -55,230 +64,11 @@ async function completeRunLog(runId, status, payload = {}) {
 // Total: ~100 verified emails/month for FREE
 // ==========================================
 
-// Hunter departments, best first. People in these roles post or own traveling craft reqs.
-const PREFERRED_DEPARTMENTS = ['hr', 'operations', 'management', 'executive'];
-// Never pick these — they cannot hire and just bounce us to someone else.
-const SKIP_DEPARTMENTS = ['it', 'finance', 'legal', 'marketing', 'communication', 'design', 'education'];
-
-function departmentRank(department) {
-  const idx = PREFERRED_DEPARTMENTS.indexOf(department);
-  return idx === -1 ? PREFERRED_DEPARTMENTS.length : idx;
-}
-
-/**
- * Find email using Hunter.io (25 free/month)
- * Docs: https://hunter.io/api-documentation/v2
- * Uses Domain Search to find emails at a company
- */
-async function findEmailHunter(companyDomain) {
-  if (!config.emailServices.hunter.apiKey) return null;
-  
-  try {
-    // Use Domain Search to find emails - prioritize personal emails with seniority
-    const url = `https://api.hunter.io/v2/domain-search?domain=${companyDomain}&type=personal&limit=10&api_key=${config.emailServices.hunter.apiKey}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.errors) {
-      console.error('Hunter API error:', data.errors[0]?.details);
-      return null;
-    }
-    
-    // Find the best email - hiring-relevant departments first, then verified / high confidence
-    const emails = (data.data?.emails || [])
-      .filter(e => !SKIP_DEPARTMENTS.includes(e.department))
-      .sort((a, b) => departmentRank(a.department) - departmentRank(b.department));
-    const bestEmail = emails.find(e => e.verification?.status === 'valid') || 
-                      emails.find(e => e.confidence > 80) ||
-                      emails[0];
-    
-    if (bestEmail) {
-      return {
-        email: bestEmail.value,
-        name: `${bestEmail.first_name || ''} ${bestEmail.last_name || ''}`.trim(),
-        title: bestEmail.position,
-        department: bestEmail.department,
-        source: 'hunter',
-        verified: bestEmail.verification?.status === 'valid',
-        confidence: bestEmail.confidence,
-      };
-    }
-  } catch (error) {
-    console.error('Hunter error:', error.message);
-  }
-  
-  return null;
-}
-
-/**
- * Verify email using Hunter.io Email Verifier
- * Uses separate verification endpoint for extra validation
- */
-async function verifyEmailHunter(email) {
-  if (!config.emailServices.hunter.apiKey) return null;
-  
-  try {
-    const url = `https://api.hunter.io/v2/email-verifier?email=${encodeURIComponent(email)}&api_key=${config.emailServices.hunter.apiKey}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.data) {
-      return {
-        verified: data.data.status === 'valid',
-        status: data.data.status, // valid, invalid, accept_all, webmail, disposable, unknown
-        score: data.data.score,
-      };
-    }
-  } catch (error) {
-    console.error('Hunter verify error:', error.message);
-  }
-  
-  return null;
-}
-
-/**
- * Find email using Snov.io (50 free/month)
- * Docs: https://snov.io/api
- * Uses Domain Search with info to get emails + contact details
- */
-async function findEmailSnov(companyDomain) {
-  if (!config.emailServices.snov.clientId || !config.emailServices.snov.clientSecret) return null;
-  
-  try {
-    // Step 1: Get access token
-    const tokenResponse = await fetch('https://api.snov.io/v1/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'client_credentials',
-        client_id: config.emailServices.snov.clientId,
-        client_secret: config.emailServices.snov.clientSecret,
-      }),
-    });
-    
-    const tokenData = await tokenResponse.json();
-    const accessToken = tokenData.access_token;
-    
-    if (!accessToken) {
-      console.error('Snov: Failed to get access token');
-      return null;
-    }
-    
-    // Step 2: Search for emails by domain
-    const searchResponse = await fetch('https://api.snov.io/v1/get-domain-emails-with-info', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        access_token: accessToken,
-        domain: companyDomain,
-        type: 'all',
-        limit: 5,
-      }),
-    });
-    
-    const data = await searchResponse.json();
-    
-    if (data.success === false) {
-      console.error('Snov API error:', data.message);
-      return null;
-    }
-    
-    // Find best email - prefer ones with names and valid status
-    const emails = data.emails || [];
-    const bestEmail = emails.find(e => e.status === 'valid' && e.firstName) ||
-                      emails.find(e => e.status === 'valid') ||
-                      emails.find(e => e.firstName) ||
-                      emails[0];
-    
-    if (bestEmail) {
-      return {
-        email: bestEmail.email,
-        name: `${bestEmail.firstName || ''} ${bestEmail.lastName || ''}`.trim(),
-        title: bestEmail.position,
-        source: 'snov',
-        verified: bestEmail.status === 'valid',
-      };
-    }
-  } catch (error) {
-    console.error('Snov error:', error.message);
-  }
-  
-  return null;
-}
-
-/**
- * Verify email using Snov.io Email Verifier
- */
-async function verifyEmailSnov(email) {
-  if (!config.emailServices.snov.clientId || !config.emailServices.snov.clientSecret) return null;
-  
-  try {
-    // Get access token
-    const tokenResponse = await fetch('https://api.snov.io/v1/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'client_credentials',
-        client_id: config.emailServices.snov.clientId,
-        client_secret: config.emailServices.snov.clientSecret,
-      }),
-    });
-    
-    const { access_token } = await tokenResponse.json();
-    if (!access_token) return null;
-    
-    // Verify email
-    const verifyResponse = await fetch('https://api.snov.io/v1/get-emails-verification-status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        access_token,
-        emails: [email],
-      }),
-    });
-    
-    const data = await verifyResponse.json();
-    
-    if (data[0]) {
-      return {
-        verified: data[0].status === 'valid',
-        status: data[0].status,
-      };
-    }
-  } catch (error) {
-    console.error('Snov verify error:', error.message);
-  }
-  
-  return null;
-}
-
 // ==========================================
 // WEBSITE SCRAPING (FREE — NO QUOTA)
 // ==========================================
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-
-// Patterns that suggest a hiring/HR contact — highest value for our use case
-const HIRING_PATTERNS = ['hr', 'recruit', 'hiring', 'talent', 'careers', 'people', 'workforce'];
-// Generic but still a real mailbox — lower value but usable
-const GENERIC_PATTERNS = ['info', 'contact', 'hello', 'office', 'admin', 'general', 'inquir'];
-// Definitely skip these — automated senders, no human reads them
-const SKIP_PATTERNS = ['noreply', 'no-reply', 'donotreply', 'bounce', 'unsubscribe', 'mailer', 'postmaster', 'abuse'];
-
-function getBaseDomain(domain) {
-  const cleaned = domain.replace(/^www\./, '').toLowerCase();
-  const parts = cleaned.split('.');
-  // Return last two segments (handles .com, .net, .org, .io, etc.)
-  return parts.length > 2 ? parts.slice(-2).join('.') : cleaned;
-}
-
-function scoreEmail(localPart) {
-  const local = localPart.toLowerCase();
-  if (SKIP_PATTERNS.some(p => local.includes(p))) return -1;
-  if (HIRING_PATTERNS.some(p => local.includes(p)))  return 10; // hr@, recruiter@, etc.
-  if (GENERIC_PATTERNS.every(p => !local.includes(p))) return 6; // looks like a person's name
-  return 2; // generic contact@ / info@ — still real
-}
 
 /**
  * Scrape company website for publicly listed contact emails.
@@ -375,97 +165,105 @@ async function scrapeEmailFromWebsite(companyDomain) {
 }
 
 /**
- * Find email using Apollo.io (50 free exports/month)
- * Docs: https://apolloio.github.io/apollo-api-docs
- * Uses People Search filtered by organization domain
+ * Per-run state for the provider fallback chain.
+ *   usage    — credits spent this month per provider (seeded from email_service_usage)
+ *   disabled — providers switched off for the rest of the run, with the reason
+ *   live     — remaining credits reported by the provider's own account endpoint, when it has one
  */
-async function findEmailApollo(companyDomain) {
-  if (!config.emailServices.apollo?.apiKey) return null;
+let finderState = null;
+let finderStatePromise = null;
+let lastLookupAskedProvider = false;
 
-  try {
-    const response = await fetch('https://api.apollo.io/v1/mixed_people/search', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-cache',
-      },
-      body: JSON.stringify({
-        api_key: config.emailServices.apollo.apiKey,
-        q_organization_domains: companyDomain,
-        per_page: 5,
-        // Prioritize decision-makers likely to handle hiring
-        person_titles: [
-          'HR Manager', 'Human Resources', 'Recruiter', 'Talent Acquisition',
-          'VP HR', 'Director of HR', 'People Operations',
-          'Owner', 'CEO', 'President', 'COO', 'General Manager',
-          'Operations Manager', 'Project Manager', 'Site Manager',
-        ],
-      }),
-    });
+function providerRemaining(provider) {
+  const limit = providerLimit(provider);
+  const localRemaining = limit - (finderState.usage[provider.name] || 0);
+  const live = finderState.live[provider.name];
+  return live === undefined || live === null ? localRemaining : Math.min(localRemaining, live);
+}
 
-    if (!response.ok) {
-      console.error(`Apollo HTTP ${response.status}`);
-      return null;
+async function prepareFinderChain({ force = false } = {}) {
+  if (finderState && !force) return finderState;
+  if (finderStatePromise && !force) return finderStatePromise;
+
+  finderStatePromise = (async () => {
+    const usage = await getServiceUsage();
+    const statuses = await getProviderStatuses();
+    const state = { usage, disabled: {}, live: {}, statuses };
+
+    for (const provider of PROVIDERS) {
+      const status = statuses[provider.name];
+      if (!status.configured) continue;
+      if (status.state === 'auth_failed') {
+        state.disabled[provider.name] = `credentials rejected (${status.message})`;
+      } else if (status.state === 'quota_exhausted') {
+        state.disabled[provider.name] = 'free quota exhausted';
+      } else if (status.remaining !== null && status.remaining !== undefined) {
+        state.live[provider.name] = status.remaining;
+      }
     }
 
-    const data = await response.json();
-    const people = data.people || [];
+    finderState = state;
+    return state;
+  })();
 
-    // Prefer contacts with verified emails
-    const best = people.find(p => p.email && p.verified_for_sending) ||
-                 people.find(p => p.email) ||
-                 people[0];
-
-    if (!best?.email) return null;
-
-    return {
-      email: best.email,
-      name: best.name || `${best.first_name || ''} ${best.last_name || ''}`.trim(),
-      title: best.title || null,
-      source: 'apollo',
-      verified: !!best.verified_for_sending,
-      confidence: best.email_status === 'verified' ? 100 : 70,
-    };
-  } catch (error) {
-    console.error('Apollo error:', error.message);
+  try {
+    return await finderStatePromise;
+  } finally {
+    finderStatePromise = null;
   }
+}
 
-  return null;
+function activeProviders() {
+  return PROVIDERS.filter(
+    (p) => p.isConfigured() && !finderState.disabled[p.name] && providerRemaining(p) > 0
+  );
+}
+
+function recordProviderSpend(provider, credits) {
+  if (!credits) return;
+  finderState.usage[provider.name] = (finderState.usage[provider.name] || 0) + credits;
+  if (typeof finderState.live[provider.name] === 'number') finderState.live[provider.name] -= credits;
+  return logServiceUsage(provider.name, credits);
+}
+
+function summarizeProviders() {
+  const summary = {};
+  for (const provider of PROVIDERS) {
+    const limit = providerLimit(provider);
+    const used = finderState?.usage?.[provider.name] || 0;
+    let state = 'ok';
+    if (!provider.isConfigured()) state = 'not_configured';
+    else if (finderState?.disabled?.[provider.name]) state = finderState.disabled[provider.name];
+    else if (providerRemaining(provider) <= 0) state = 'quota_exhausted';
+    summary[provider.name] = { state, used, limit };
+  }
+  return summary;
 }
 
 /**
  * Try all email finding methods in order:
  *   1. Website scraping (FREE, unlimited) — tries contact/about/team pages
- *   2. Apollo (50/month free)
- *   3. Snov (50/month free)
- *   4. Hunter (25/month free)
+ *   2. Apollo, Snov, Hunter — free-tier fallback chain, one credit pool each
  *
- * Paid API quota is only consumed when scraping finds nothing.
+ * A provider is skipped once its free credits are used, or for the rest of the run
+ * if its credentials are rejected or it reports a quota/rate limit.
  */
 async function findVerifiedEmail(companyDomain, companyName) {
   console.log(`  🔍 Finding email for ${companyDomain}...`);
+  lastLookupAskedProvider = false;
 
-  // ── Step 1: Website scraping (free, no quota) ──────────────────────────
   const scraped = await scrapeEmailFromWebsite(companyDomain);
   if (scraped?.email && scraped.verified) {
     console.log(`    ✅ Found via website scrape: ${scraped.email}`);
     return scraped;
   }
-  // Keep scraped result as a fallback even if not "verified" (will use if paid services also fail)
   const scrapedFallback = scraped?.email ? scraped : null;
 
-  // ── Step 2: Paid email finder APIs (quota-tracked) ─────────────────────
-  const usage = await getServiceUsage();
-  
-  const services = [
-    { name: 'apollo', fn: findEmailApollo, verifyFn: null,              limit: 50 },
-    { name: 'snov',   fn: findEmailSnov,   verifyFn: verifyEmailSnov,   limit: 50 },
-    { name: 'hunter', fn: findEmailHunter, verifyFn: verifyEmailHunter, limit: 25 },
-  ].filter(s => (usage[s.name] || 0) < s.limit);
+  await prepareFinderChain();
+  const providers = activeProviders();
 
-  if (services.length === 0) {
-    console.log(`    ⚠️ All paid quotas exhausted — Apollo ${usage.apollo || 0}/50, Snov ${usage.snov || 0}/50, Hunter ${usage.hunter || 0}/25`);
-    // Still use a scraped email if we have one, even if only generic quality
+  if (providers.length === 0) {
+    console.log(`    ⚠️ No finder provider available — ${describeChain()}`);
     if (scrapedFallback) {
       console.log(`    🌐 Using scraped fallback: ${scrapedFallback.email}`);
       scrapedFallback.verified = true;
@@ -473,57 +271,72 @@ async function findVerifiedEmail(companyDomain, companyName) {
     }
     return null;
   }
-  
-  for (const service of services) {
+
+  for (const provider of providers) {
+    if (finderState.disabled[provider.name] || providerRemaining(provider) <= 0) continue;
+
     try {
-      const result = await service.fn(companyDomain, companyName);
-      
-      if (result?.email) {
-        await logServiceUsage(service.name);
-        
-        if (result.verified) {
-          console.log(`    ✅ Found verified via ${service.name}: ${result.email}`);
-          return result;
+      lastLookupAskedProvider = true;
+      const { contact, credits } = await provider.find(companyDomain, companyName);
+      await recordProviderSpend(provider, credits);
+
+      if (contact?.email) {
+        if (contact.verified) {
+          console.log(`    ✅ Found verified via ${provider.name}: ${contact.email}`);
+          return contact;
         }
-        
-        if (result.confidence && result.confidence > 80) {
-          console.log(`    ✅ High-confidence (${result.confidence}%) via ${service.name}: ${result.email}`);
-          result.verified = true;
-          return result;
+
+        if (contact.confidence && contact.confidence > 80) {
+          console.log(`    ✅ High-confidence (${contact.confidence}%) via ${provider.name}: ${contact.email}`);
+          contact.verified = true;
+          return contact;
         }
-        
-        if (service.verifyFn) {
-          console.log(`    🔄 Verifying ${result.email}...`);
-          const verification = await service.verifyFn(result.email);
-          
+
+        if (provider.verify && providerRemaining(provider) > 0) {
+          console.log(`    🔄 Verifying ${contact.email}...`);
+          const verification = await provider.verify(contact.email);
+          await recordProviderSpend(provider, verification?.credits || 0);
+
           if (verification?.verified) {
-            console.log(`    ✅ Verified: ${result.email}`);
-            result.verified = true;
-            return result;
+            console.log(`    ✅ Verified: ${contact.email}`);
+            contact.verified = true;
+            return contact;
           } else if (verification?.status === 'accept_all') {
-            result.verified = true;
-            result.note = 'accept_all';
-            return result;
+            contact.verified = true;
+            contact.note = 'accept_all';
+            return contact;
           }
           console.log(`    ⚠️ Verification: ${verification?.status || 'unknown'}`);
         }
       }
-      
+
       await sleep(1000);
     } catch (error) {
-      console.error(`    Error with ${service.name}:`, error.message);
+      if (error instanceof ProviderError && error.kind !== 'error') {
+        finderState.disabled[provider.name] =
+          error.kind === 'auth' ? `credentials rejected (${error.message})` : `quota or rate limit (${error.message})`;
+        console.error(`    ⛔ ${provider.name} disabled for this run: ${error.message}`);
+      } else {
+        console.error(`    Error with ${provider.name}:`, error.message);
+      }
     }
   }
 
-  // ── Step 3: Use scraped fallback if paid services also failed ───────────
   if (scrapedFallback) {
-    console.log(`    🌐 Paid services found nothing — using scraped fallback: ${scrapedFallback.email}`);
+    console.log(`    🌐 Finder providers found nothing — using scraped fallback: ${scrapedFallback.email}`);
     scrapedFallback.verified = true;
     return scrapedFallback;
   }
 
-  console.log(`    ❌ No email found via scraping or paid services`);
+  console.log(`    ❌ No email found via scraping or finder providers`);
   return null;
+}
+
+function describeChain() {
+  return PROVIDERS.map((p) => {
+    const sum = summarizeProviders()[p.name];
+    return `${p.name} ${sum.state === 'ok' ? `${sum.used}/${sum.limit}` : sum.state}`;
+  }).join(', ');
 }
 
 // ==========================================
@@ -664,7 +477,7 @@ async function getServiceUsage() {
   return usage;
 }
 
-async function logServiceUsage(service) {
+async function logServiceUsage(service, credits = 1) {
   const month = monthStartIso();
 
   const { data: existing } = await supabase
@@ -674,59 +487,60 @@ async function logServiceUsage(service) {
     .eq('month', month)
     .maybeSingle();
 
+  // email_service_usage.count is an integer column; a 0.5-credit Hunter verification rounds up so quota is never under-counted.
+  const amount = Math.ceil(credits);
+
   if (existing) {
     await supabase
       .from('email_service_usage')
-      .update({ count: existing.count + 1 })
+      .update({ count: existing.count + amount })
       .eq('id', existing.id);
   } else {
     await supabase.from('email_service_usage').insert({
       service,
       month,
-      count: 1,
+      count: amount,
     });
   }
 }
 
 function validateEmailServices() {
-  // Debug: print env var presence without exposing values
   console.log('\n🔑 Env vars present:',
-    `APOLLO_API_KEY=${process.env.APOLLO_API_KEY ? '✅' : '❌'}`,
-    `SNOV_CLIENT_ID=${process.env.SNOV_CLIENT_ID ? '✅' : '❌'}`,
-    `SNOV_CLIENT_SECRET=${process.env.SNOV_CLIENT_SECRET ? '✅' : '❌'}`,
-    `HUNTER_API_KEY=${process.env.HUNTER_API_KEY ? '✅' : '❌'}`,
-    `CLAUDE_API_KEY=${process.env.CLAUDE_API_KEY ? '✅' : '❌'}`,
+    [...PROVIDERS.flatMap((p) => p.envVars), 'CLAUDE_API_KEY']
+      .map((name) => `${name}=${process.env[name] ? '✅' : '❌'}`)
+      .join(' ')
   );
-
-  const apolloOk = !!config.emailServices.apollo?.apiKey;
-  const snovOk   = !!(config.emailServices.snov.clientId && config.emailServices.snov.clientSecret);
-  const hunterOk = !!config.emailServices.hunter.apiKey;
 
   console.log('\n📡 Email finder configuration:');
   console.log(`  Website scraping: ✅ always active (free, unlimited)`);
-  console.log(`  Apollo: ${apolloOk ? '✅ configured (50/month)' : '❌ MISSING — set APOLLO_API_KEY'}`);
-  console.log(`  Snov:   ${snovOk   ? '✅ configured (50/month)' : '❌ MISSING — set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET'}`);
-  console.log(`  Hunter: ${hunterOk ? '✅ configured (25/month)' : '❌ MISSING — set HUNTER_API_KEY'}`);
 
-  const totalCapacity = (apolloOk ? 50 : 0) + (snovOk ? 50 : 0) + (hunterOk ? 25 : 0);
-  console.log(`  Paid API capacity: ${totalCapacity}/125 lookups/month (scraping is on top of this)`);
+  const configured = {};
+  let totalCapacity = 0;
+  let totalLimit = 0;
+  for (const provider of PROVIDERS) {
+    const limit = providerLimit(provider);
+    totalLimit += limit;
+    configured[provider.name] = provider.isConfigured();
+    if (configured[provider.name]) totalCapacity += limit;
+    console.log(
+      `  ${provider.label.padEnd(7)} ${configured[provider.name] ? `✅ configured (${limit}/month)` : `❌ MISSING — set ${provider.envVars.join(' + ')}`}`
+    );
+  }
+  console.log(`  Free finder capacity: ${totalCapacity}/${totalLimit} lookups/month (scraping is on top of this)`);
 
-  if (!apolloOk && !snovOk && !hunterOk) {
+  if (totalCapacity === 0) {
     throw new Error(
-      'No email finder APIs configured. Set APOLLO_API_KEY, SNOV_CLIENT_ID/SECRET, and/or HUNTER_API_KEY.'
+      `No email finder APIs configured. Set ${PROVIDERS.flatMap((p) => p.envVars).join(', ')}.`
     );
   }
 
-  if (!apolloOk) {
-    console.warn('\n⚠️  WARNING: Apollo not configured — missing 50 free lookups/month.');
-    console.warn('   Add APOLLO_API_KEY to GitHub secrets. Free key at https://app.apollo.io/settings/integrations/api\n');
-  }
-  if (!snovOk) {
-    console.warn('⚠️  WARNING: Snov not configured — missing 50 free lookups/month.');
-    console.warn('   Add SNOV_CLIENT_ID and SNOV_CLIENT_SECRET to GitHub secrets.\n');
+  for (const provider of PROVIDERS) {
+    if (!configured[provider.name]) {
+      console.warn(`⚠️  WARNING: ${provider.label} not configured — missing ${providerLimit(provider)} free lookups/month. Set ${provider.envVars.join(' + ')} in GitHub secrets.`);
+    }
   }
 
-  return { apolloOk, snovOk, hunterOk };
+  return { apolloOk: configured.apollo, snovOk: configured.snov, hunterOk: configured.hunter };
 }
 
 /**
@@ -774,28 +588,27 @@ async function runLeadGenerator() {
       `\n📅 Industries this run (${industriesThisRun.length}/${config.industries.length}): ${industriesThisRun.map((i) => i.key).join(', ')}`
     );
     
-    // Check service quotas
-    const usage = await getServiceUsage();
-    // Only Snov + Hunter are wired into findVerifiedEmail(); quota math must match or we never exit early correctly.
-    console.log('\n📊 Email finder usage (this month):');
-    console.log(`  Apollo: ${usage.apollo || 0}/50`);
-    console.log(`  Snov:   ${usage.snov   || 0}/50`);
-    console.log(`  Hunter: ${usage.hunter || 0}/25`);
+    // Seed per-provider quota and live account status for the fallback chain
+    await prepareFinderChain({ force: true });
+    console.log('\n📊 Email finder status (this month):');
+    for (const provider of PROVIDERS) {
+      const status = finderState.statuses[provider.name];
+      const used = finderState.usage[provider.name] || 0;
+      const live = status.remaining !== undefined && status.remaining !== null ? `, provider reports ${status.remaining} left` : '';
+      const note = finderState.disabled[provider.name] ? ` ⛔ ${finderState.disabled[provider.name]}` : '';
+      console.log(`  ${provider.label.padEnd(7)} ${used}/${providerLimit(provider)} used locally${live}${note}`);
+    }
 
-    const totalRemaining =
-      (50 - (usage.apollo || 0)) +
-      (50 - (usage.snov   || 0)) +
-      (25 - (usage.hunter || 0));
-
-    console.log(`  Combined lookups remaining: ${totalRemaining}/125`);
+    const totalRemaining = activeProviders().reduce((sum, p) => sum + Math.max(0, providerRemaining(p)), 0);
+    console.log(`  Combined lookups remaining: ${totalRemaining}`);
 
     if (totalRemaining <= 0) {
-      console.log('\n⚠️ All email service quotas exhausted for this month — no new leads until reset.');
-      const results = { saved: 0, skipped: 0, total_remaining: totalRemaining };
+      console.log('\n⚠️ No finder provider is usable (quota used or credentials rejected) — no new leads until it is fixed or resets.');
+      const results = { saved: 0, skipped: 0, total_remaining: totalRemaining, providers: summarizeProviders() };
       await completeRunLog(runId, 'completed', { results });
       return results;
     }
-    
+
     let totalSaved = 0;
     let totalSkipped = 0;
     
@@ -836,6 +649,8 @@ async function runLeadGenerator() {
             existingDomains.add(company.domain);
             console.log(`  💾 Saved lead: ${company.company}`);
           }
+        } else if (!lastLookupAskedProvider) {
+          console.log(`  ⏸️ ${company.domain} not marked as tried — no finder provider was available`);
         } else {
           // Mark domain as tried so we don't re-process it next run
           await saveTriedDomain(company.domain, 'no_email_found');
@@ -853,18 +668,14 @@ async function runLeadGenerator() {
     console.log(`✅ New leads saved: ${totalSaved}`);
     console.log(`⏭️ Skipped (duplicates): ${totalSkipped}`);
     
-    const results = { saved: totalSaved, skipped: totalSkipped };
+    const results = { saved: totalSaved, skipped: totalSkipped, providers: summarizeProviders() };
+    console.log(`📡 Providers: ${describeChain()}`);
     await completeRunLog(runId, 'completed', { results });
     return results;
   } catch (error) {
     await completeRunLog(runId, 'failed', { error_message: error.message });
     throw error;
   }
-}
-
-// Helper function
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 // Run if called directly

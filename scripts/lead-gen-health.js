@@ -5,10 +5,12 @@
 
 const config = require('./config');
 const { createClient } = require('@supabase/supabase-js');
+const { getProviderStatuses } = require('./email-finders');
 
-const APOLLO_LIMIT = config.emailServices.apollo?.monthlyLimit || 50;
+const APOLLO_LIMIT = config.emailServices.apollo.monthlyLimit;
 const SNOV_LIMIT   = config.emailServices.snov.monthlyLimit;
 const HUNTER_LIMIT = config.emailServices.hunter.monthlyLimit;
+const TOTAL_LIMIT  = APOLLO_LIMIT + SNOV_LIMIT + HUNTER_LIMIT;
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -79,15 +81,24 @@ function checkConfig() {
   return { apolloOk, snovOk, hunterOk };
 }
 
-function printReport({ usage, leads, runs, configStatus, issues }) {
+function printReport({ usage, leads, runs, configStatus, issues, providerStatuses }) {
   console.log('\n' + '='.repeat(50));
   console.log('LEAD GEN HEALTH REPORT');
   console.log('='.repeat(50));
 
   console.log('\n--- Email finder config ---');
-  console.log(`  Apollo: ${configStatus.apolloOk ? 'configured (50/mo)' : 'MISSING — set APOLLO_API_KEY'}`);
-  console.log(`  Snov:   ${configStatus.snovOk   ? 'configured (50/mo)' : 'MISSING — set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET'}`);
-  console.log(`  Hunter: ${configStatus.hunterOk ? 'configured (25/mo)' : 'MISSING — set HUNTER_API_KEY'}`);
+  console.log(`  Apollo: ${configStatus.apolloOk ? `configured (${APOLLO_LIMIT}/mo)` : 'MISSING — set APOLLO_API_KEY'}`);
+  console.log(`  Snov:   ${configStatus.snovOk   ? `configured (${SNOV_LIMIT}/mo)` : 'MISSING — set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET'}`);
+  console.log(`  Hunter: ${configStatus.hunterOk ? `configured (${HUNTER_LIMIT}/mo)` : 'MISSING — set HUNTER_API_KEY'}`);
+
+  if (providerStatuses) {
+    console.log('\n--- Live provider account check ---');
+    for (const [name, st] of Object.entries(providerStatuses)) {
+      if (!st.configured) continue;
+      const remaining = st.remaining !== null && st.remaining !== undefined ? `, ${st.remaining} credits left at provider` : '';
+      console.log(`  ${name}: ${st.state}${remaining}${st.message ? ` (${st.message})` : ''}`);
+    }
+  }
 
   console.log('\n--- Quota usage (this month) ---');
   const apolloUsed = usage.apollo || 0;
@@ -96,7 +107,7 @@ function printReport({ usage, leads, runs, configStatus, issues }) {
   console.log(`  Apollo: ${apolloUsed}/${APOLLO_LIMIT}`);
   console.log(`  Snov:   ${snovUsed}/${SNOV_LIMIT}`);
   console.log(`  Hunter: ${hunterUsed}/${HUNTER_LIMIT}`);
-  console.log(`  Combined remaining: ${Math.max(0, APOLLO_LIMIT - apolloUsed) + Math.max(0, SNOV_LIMIT - snovUsed) + Math.max(0, HUNTER_LIMIT - hunterUsed)}/125`);
+  console.log(`  Combined remaining: ${Math.max(0, APOLLO_LIMIT - apolloUsed) + Math.max(0, SNOV_LIMIT - snovUsed) + Math.max(0, HUNTER_LIMIT - hunterUsed)}/${TOTAL_LIMIT}`);
 
   console.log('\n--- Leads ---');
   console.log(`  Total: ${leads.total}`);
@@ -128,10 +139,8 @@ async function runHealthCheck(options) {
   const issues = [];
 
   const configStatus = checkConfig();
-  if (!configStatus.hunterOk && !configStatus.snovOk) {
-    issues.push('No email finder APIs configured (HUNTER_API_KEY / SNOV credentials missing)');
-  } else if (!configStatus.snovOk) {
-    issues.push('Snov not configured — pipeline capped at 25 leads/month (Hunter only)');
+  if (!configStatus.apolloOk && !configStatus.hunterOk && !configStatus.snovOk) {
+    issues.push('No email finder APIs configured (APOLLO_API_KEY / HUNTER_API_KEY / SNOV credentials missing)');
   }
 
   const usage = await getQuotaUsage(supabase);
@@ -147,10 +156,25 @@ async function runHealthCheck(options) {
     issues.push('All email service quotas exhausted (Apollo/Snov/Hunter)');
   }
   if (!configStatus.apolloOk) {
-    issues.push('Apollo not configured — missing 50 free lookups/month (set APOLLO_API_KEY)');
+    issues.push(`Apollo not configured — missing ${APOLLO_LIMIT} free lookups/month (set APOLLO_API_KEY)`);
   }
   if (!configStatus.snovOk) {
-    issues.push('Snov not configured — missing 50 free lookups/month (set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET)');
+    issues.push(`Snov not configured — missing ${SNOV_LIMIT} free lookups/month (set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET)`);
+  }
+  if (!configStatus.hunterOk) {
+    issues.push(`Hunter not configured — missing ${HUNTER_LIMIT} free lookups/month (set HUNTER_API_KEY)`);
+  }
+
+  // A configured key can still be rejected or out of credits at the provider; the usage counters never show that.
+  const providerStatuses = await getProviderStatuses();
+  for (const [name, st] of Object.entries(providerStatuses)) {
+    if (st.state === 'auth_failed') issues.push(`${name} credentials rejected: ${st.message}`);
+    else if (st.state === 'quota_exhausted') issues.push(`${name} free credits exhausted at the provider`);
+    else if (st.state === 'unreachable') issues.push(`${name} account check failed: ${st.message}`);
+  }
+  const usableProviders = Object.values(providerStatuses).filter((st) => st.configured && st.state === 'ok');
+  if (usableProviders.length === 0) {
+    issues.push('No email finder provider is currently usable (all unconfigured, rejected, or out of credits)');
   }
 
   const leads = await getLeadCounts(supabase);
@@ -182,14 +206,14 @@ async function runHealthCheck(options) {
     }
   }
 
-  printReport({ usage, leads, runs, configStatus, issues });
+  printReport({ usage, leads, runs, configStatus, issues, providerStatuses });
 
   if (options.strict && issues.length > 0) {
     console.error(`\n❌ Health check failed (${issues.length} issue(s))`);
     process.exit(1);
   }
 
-  return { issues, usage, leads, runs };
+  return { issues, usage, leads, runs, providerStatuses };
 }
 
 if (require.main === module) {

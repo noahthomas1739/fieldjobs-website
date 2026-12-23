@@ -28,10 +28,13 @@ SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 RESEND_API_KEY=your_resend_key
 CLAUDE_API_KEY=your_claude_key
 
-# Email Finding Services (75 verified emails/month FREE)
-HUNTER_API_KEY=           # https://hunter.io/api_keys (25 free/month)
-SNOV_CLIENT_ID=           # Your Snov API key (50 free/month)
-SNOV_CLIENT_SECRET=       # Your Snov Secret key
+# Email Finding Services (175 lookups/month FREE, tried in this order after website scraping)
+APOLLO_API_KEY=           # https://app.apollo.io/#/settings/integrations/api (75 free credits/month; allow mixed_people/api_search + people/match)
+SNOV_CLIENT_ID=           # Snov Account settings > API: API User ID (50 free credits/month)
+SNOV_CLIENT_SECRET=       # Snov API Secret
+HUNTER_API_KEY=           # https://hunter.io/api_keys (50 free credits/month)
+# Optional overrides if a free plan changes (0 turns a provider off):
+# APOLLO_MONTHLY_LIMIT=75  SNOV_MONTHLY_LIMIT=50  HUNTER_MONTHLY_LIMIT=50
 
 # Job APIs (get free API keys)
 ADZUNA_APP_ID=            # https://developer.adzuna.com (250 free/month)
@@ -42,7 +45,7 @@ JSEARCH_API_KEY=          # https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsear
 LEAD_GEN_ADMIN_EMAILS=noah.thomas@field-jobs.co
 ```
 
-Also add `SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`, and `LEAD_GEN_ADMIN_EMAILS` to **GitHub Actions secrets** and **Vercel** environment variables.
+Also add `APOLLO_API_KEY`, `SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`, and `LEAD_GEN_ADMIN_EMAILS` to **GitHub Actions secrets** and **Vercel** environment variables.
 
 ### 4. Run Scripts Manually
 
@@ -78,9 +81,10 @@ npm run automation:all
 ### Lead Generator (`lead-generator.js`)
 - Uses Claude to find relevant companies (excludes existing domains in prompt)
 - Rotates 2 industries per week to conserve API quota
-- Verifies emails using Snov + Hunter (rotates to maximize free tier)
+- Finds contacts by scraping the company site, then falling back through Apollo, Snov, and Hunter (`email-finders.js`)
+- Tracks free credits per provider in `email_service_usage` and, where the provider has an account endpoint (Hunter, Snov), the live balance; a provider is skipped once its credits are used
+- A provider whose credentials are rejected or that reports a quota/rate limit is switched off for the rest of the run, and domains are not marked as tried while no provider was available
 - Only saves leads with **verified** emails
-- Warns loudly if Snov credentials are missing (25/mo cap without it)
 - **Schedule**: Mondays at 8 AM EST
 
 ### Lead Gen Health (`lead-gen-health.js`)
@@ -117,11 +121,12 @@ npm run automation:all
 
 | Service | Monthly Limit | Used For |
 |---------|---------------|----------|
-| Snov.io | 50 | Email finding + verification |
-| Hunter.io | 25 | Email finding + verification |
+| Apollo | 75 | Email finding (search free, 1 credit per revealed email) |
+| Snov.io | 50 | Domain email search (Trial plan) |
+| Hunter.io | 50 | Domain search + verification |
 | Adzuna | 250 calls | Job listings |
 | JSearch | 200 calls | Job listings |
-| **Total Emails** | **75/month** | Verified, real emails |
+| **Total finder lookups** | **175/month** | Plus unlimited website scraping |
 
 ## Automation (GitHub Actions)
 
@@ -155,7 +160,7 @@ The site smoke check has its own workflow: GitHub Actions → Field Jobs Site Sm
 ### "No leads generated"
 - Check if email service quotas are exhausted (`email_service_usage` table)
 - Verify API keys are correct in `.env.local` and **GitHub Actions secrets**
-- Ensure **Snov** is configured (`SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET`) — without it you cap at 25/mo
+- Make sure each provider is configured (`APOLLO_API_KEY`, `SNOV_CLIENT_ID`/`SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`); `npm run leads:health` now checks each key against the provider and reports rejected keys and exhausted credits
 - Run `npm run leads:health` or visit `/admin/leads` (set `LEAD_GEN_ADMIN_EMAILS` in Vercel)
 - Check GitHub Issues labeled `lead-gen` for automated alerts
 
