@@ -520,10 +520,10 @@ function validateEmailServices() {
   for (const provider of PROVIDERS) {
     const limit = providerLimit(provider);
     totalLimit += limit;
-    configured[provider.name] = provider.isConfigured();
+    configured[provider.name] = provider.isConfigured() && limit > 0;
     if (configured[provider.name]) totalCapacity += limit;
     console.log(
-      `  ${provider.label.padEnd(7)} ${configured[provider.name] ? `✅ configured (${limit}/month)` : `❌ MISSING — set ${provider.envVars.join(' + ')}`}`
+      `  ${provider.label.padEnd(7)} ${configured[provider.name] ? `✅ configured (${limit}/month)` : limit <= 0 ? `⏸️ off (monthly limit 0)` : `❌ MISSING — set ${provider.envVars.join(' + ')}`}`
     );
   }
   console.log(`  Free finder capacity: ${totalCapacity}/${totalLimit} lookups/month (scraping is on top of this)`);
@@ -535,7 +535,7 @@ function validateEmailServices() {
   }
 
   for (const provider of PROVIDERS) {
-    if (!configured[provider.name]) {
+    if (!configured[provider.name] && providerLimit(provider) > 0) {
       console.warn(`⚠️  WARNING: ${provider.label} not configured — missing ${providerLimit(provider)} free lookups/month. Set ${provider.envVars.join(' + ')} in GitHub secrets.`);
     }
   }

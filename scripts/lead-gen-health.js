@@ -87,7 +87,7 @@ function printReport({ usage, leads, runs, configStatus, issues, providerStatuse
   console.log('='.repeat(50));
 
   console.log('\n--- Email finder config ---');
-  console.log(`  Apollo: ${configStatus.apolloOk ? `configured (${APOLLO_LIMIT}/mo)` : 'MISSING — set APOLLO_API_KEY'}`);
+  console.log(`  Apollo: ${APOLLO_LIMIT <= 0 ? 'off (APOLLO_MONTHLY_LIMIT=0; Free plan has no API access)' : configStatus.apolloOk ? `configured (${APOLLO_LIMIT}/mo)` : 'MISSING — set APOLLO_API_KEY'}`);
   console.log(`  Snov:   ${configStatus.snovOk   ? `configured (${SNOV_LIMIT}/mo)` : 'MISSING — set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET'}`);
   console.log(`  Hunter: ${configStatus.hunterOk ? `configured (${HUNTER_LIMIT}/mo)` : 'MISSING — set HUNTER_API_KEY'}`);
 
@@ -139,7 +139,7 @@ async function runHealthCheck(options) {
   const issues = [];
 
   const configStatus = checkConfig();
-  if (!configStatus.apolloOk && !configStatus.hunterOk && !configStatus.snovOk) {
+  if (!(configStatus.apolloOk && APOLLO_LIMIT > 0) && !configStatus.hunterOk && !configStatus.snovOk) {
     issues.push('No email finder APIs configured (APOLLO_API_KEY / HUNTER_API_KEY / SNOV credentials missing)');
   }
 
@@ -155,8 +155,8 @@ async function runHealthCheck(options) {
   if (totalRemaining <= 0) {
     issues.push('All email service quotas exhausted (Apollo/Snov/Hunter)');
   }
-  if (!configStatus.apolloOk) {
-    issues.push(`Apollo not configured — missing ${APOLLO_LIMIT} free lookups/month (set APOLLO_API_KEY)`);
+  if (APOLLO_LIMIT > 0 && !configStatus.apolloOk) {
+    issues.push(`Apollo not configured — missing ${APOLLO_LIMIT} lookups/month (set APOLLO_API_KEY)`);
   }
   if (!configStatus.snovOk) {
     issues.push(`Snov not configured — missing ${SNOV_LIMIT} free lookups/month (set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET)`);

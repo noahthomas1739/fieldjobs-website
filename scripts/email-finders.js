@@ -105,7 +105,7 @@ function titleRank(title) {
 }
 
 // ------------------------------------------
-// Apollo (free: 75 credits/month, 1 credit per revealed email)
+// Apollo (paid keys only: the Free plan gets 403 API_INACCESSIBLE on both endpoints; off unless APOLLO_MONTHLY_LIMIT > 0)
 // Docs: https://docs.apollo.io/reference/people-api-search
 // People search costs 0 credits and returns no email. /people/match reveals it for 1 credit.
 // The API key must allow mixed_people/api_search and people/match (or be a master key).
@@ -356,7 +356,7 @@ function providerLimit(provider) {
 /**
  * Free, live account check for every configured provider. Never throws.
  * Returns per-provider { configured, state, remaining, limit, message }.
- *   state: 'ok' | 'auth_failed' | 'quota_exhausted' | 'not_configured' | 'unreachable'
+ *   state: 'ok' | 'auth_failed' | 'quota_exhausted' | 'not_configured' | 'disabled' | 'unreachable'
  */
 async function getProviderStatuses() {
   const statuses = {};
@@ -364,6 +364,10 @@ async function getProviderStatuses() {
     const limit = providerLimit(provider);
     if (!provider.isConfigured()) {
       statuses[provider.name] = { configured: false, state: 'not_configured', limit, envVars: provider.envVars };
+      continue;
+    }
+    if (limit <= 0) {
+      statuses[provider.name] = { configured: true, state: 'disabled', limit };
       continue;
     }
     try {

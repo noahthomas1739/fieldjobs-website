@@ -28,13 +28,15 @@ SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 RESEND_API_KEY=your_resend_key
 CLAUDE_API_KEY=your_claude_key
 
-# Email Finding Services (175 lookups/month FREE, tried in this order after website scraping)
-APOLLO_API_KEY=           # https://app.apollo.io/#/settings/integrations/api (75 free credits/month; allow mixed_people/api_search + people/match)
+# Email Finding Services (100 lookups/month FREE: Snov 50 + Hunter 50, tried after website scraping)
+# Apollo is OFF by default: the Free plan gets 403 API_INACCESSIBLE on mixed_people/api_search and people/match.
+# Only with a paid Apollo key, set APOLLO_API_KEY and APOLLO_MONTHLY_LIMIT to the plan's credits to add it first in the chain.
+APOLLO_API_KEY=           # paid plans only (allow mixed_people/api_search + people/match)
 SNOV_CLIENT_ID=           # Snov Account settings > API: API User ID (50 free credits/month)
 SNOV_CLIENT_SECRET=       # Snov API Secret
 HUNTER_API_KEY=           # https://hunter.io/api_keys (50 free credits/month)
 # Optional overrides if a free plan changes (0 turns a provider off):
-# APOLLO_MONTHLY_LIMIT=75  SNOV_MONTHLY_LIMIT=50  HUNTER_MONTHLY_LIMIT=50
+# APOLLO_MONTHLY_LIMIT=0 (default)  SNOV_MONTHLY_LIMIT=50  HUNTER_MONTHLY_LIMIT=50
 
 # Job APIs (get free API keys)
 ADZUNA_APP_ID=            # https://developer.adzuna.com (250 free/month)
@@ -81,7 +83,7 @@ npm run automation:all
 ### Lead Generator (`lead-generator.js`)
 - Uses Claude to find relevant companies (excludes existing domains in prompt)
 - Rotates 2 industries per week to conserve API quota
-- Finds contacts by scraping the company site, then falling back through Apollo, Snov, and Hunter (`email-finders.js`)
+- Finds contacts by scraping the company site, then falling back through Apollo (paid keys only, off by default), Snov, and Hunter (`email-finders.js`)
 - Tracks free credits per provider in `email_service_usage` and, where the provider has an account endpoint (Hunter, Snov), the live balance; a provider is skipped once its credits are used
 - A provider whose credentials are rejected or that reports a quota/rate limit is switched off for the rest of the run, and domains are not marked as tried while no provider was available
 - Only saves leads with **verified** emails
@@ -121,12 +123,12 @@ npm run automation:all
 
 | Service | Monthly Limit | Used For |
 |---------|---------------|----------|
-| Apollo | 75 | Email finding (search free, 1 credit per revealed email) |
+| Apollo | 0 (paid keys only) | Free plan has no API access; set `APOLLO_MONTHLY_LIMIT` with a paid key |
 | Snov.io | 50 | Domain email search (Trial plan) |
 | Hunter.io | 50 | Domain search + verification |
 | Adzuna | 250 calls | Job listings |
 | JSearch | 200 calls | Job listings |
-| **Total finder lookups** | **175/month** | Plus unlimited website scraping |
+| **Total finder lookups** | **100/month** | Plus unlimited website scraping |
 
 ## Automation (GitHub Actions)
 
