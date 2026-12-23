@@ -24,12 +24,15 @@ export function accountDestination(accountType: string | null | undefined, retur
   return returnTo || (accountType === 'employer' ? '/employer' : '/dashboard')
 }
 
+/** They came to set up a job alert, and get the form for it once they're in. */
+export const setsUpAlert = (returnTo: string | null) => !!returnTo && new URL(returnTo, base).searchParams.has('alerts')
+
 /** What happens straight after signing in, when someone was in the middle of something. */
 export function whatHappensNext(returnTo: string | null) {
   if (!returnTo) return ''
   const { searchParams, pathname } = new URL(returnTo, base)
   if (searchParams.has('apply')) return 'You’ll go straight back to the job to finish applying.'
-  if (searchParams.has('alerts')) return 'Next, we’ll set up your job alert.'
+  if (setsUpAlert(returnTo)) return 'Next, we’ll set up your job alert.'
   if (searchParams.has('job')) return 'You’ll go straight back to the job you were reading.'
   if (searchParams.has('buy')) return 'You’ll go straight on to checkout.'
   if (searchParams.get('action') === 'post-free-job' || searchParams.has('free_job')) return 'Then you can publish your free post.'

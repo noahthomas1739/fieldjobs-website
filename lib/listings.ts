@@ -1,6 +1,6 @@
 import {
-  durationLabel, industryLabel, jobTypeLabel, matchesExperience, regionLabel, regionShort, toIndustryId, toRegionId,
-  type IndustryId, type RegionId,
+  durationLabel, industryLabel, isState, jobTypeLabel, matchesDuration, matchesExperience, regionLabel, regionShort, toIndustryId, toRegionId,
+  UNSTATED, type IndustryId, type RegionId,
 } from './options'
 import { isPast } from './post-end'
 
@@ -156,23 +156,39 @@ export function jobFacts(job: Job): { label: string; value: string }[] {
   ].filter((fact) => fact.value)
 }
 
+/** Finds a word anywhere, but a short one only where a word starts, so "RP" doesn't find "corporate". */
+function finder(word: string) {
+  if (word.length > 3) return (text: string) => text.includes(word)
+  const start = new RegExp(`(?:^|[^a-z0-9])${word.replace(/[^a-z0-9]/g, '\\$&')}`)
+  return (text: string) => start.test(text)
+}
+
 /**
  * A search as a test. Every word must appear, in any order. Commas mean "or", so
  * "pipe welder, 6G" finds either, but a state after a comma stays with its city.
  */
 export function searchFor(query: string) {
-  const terms = query.toLowerCase().split(/,(?!\s*[a-z]{2}\s*(?:,|$))/).map((term) => term.split(/[\s,]+/).filter(Boolean)).filter((words) => words.length)
+  const terms: string[][] = []
+  let place = false
+  for (const part of query.toLowerCase().split(',')) {
+    const words = part.split(/[\s()]+/).filter((word) => /[a-z0-9]/.test(word))
+    if (!words.length) continue
+    const state = isState(part)
+    if (state && place) terms.at(-1)!.push(...words)
+    else terms.push(words)
+    place = !state
+  }
+  const tests = terms.map((words) => words.map(finder))
   return (...parts: (string | null | undefined | false)[]) => {
-    if (!terms.length) return true
+    if (!tests.length) return true
     const text = parts.filter(Boolean).join(' ').toLowerCase()
-    return terms.some((words) => words.every((word) => text.includes(word)))
+    return tests.some((words) => words.every((found) => found(text)))
   }
 }
 
 export function filterJobs(jobs: Job[], filters: Filters) {
   const matches = searchFor(filters.q)
   return jobs.filter((job) => {
-    if (!matches(job.title, job.company, job.description, industryLabel(job.industry), placeText(job))) return false
     if (filters.industries.length) {
       const industry = toIndustryId(job.industry)
       if (!industry || !filters.industries.includes(industry)) return false
@@ -183,7 +199,7 @@ export function filterJobs(jobs: Job[], filters: Filters) {
     }
     if (filters.types.length && !filters.types.includes((job.jobType || '').toLowerCase().replaceAll('_', '-'))) return false
     if (filters.experience.length && !filters.experience.some((range) => matchesExperience(job.classification, range))) return false
-    if (filters.durations.length && !filters.durations.includes(job.duration || '')) return false
+    if (filters.durations.length && !filters.durations.some((value) => matchesDuration(job.duration, value))) return false
     if (filters.minPay) {
       const pay = parsePay(job.hourly_rate)
       if (!pay || pay.max < filters.minPay) return false
@@ -192,7 +208,8 @@ export function filterJobs(jobs: Job[], filters: Filters) {
       const days = postedDays(job)
       if (days === null || days >= filters.posted) return false
     }
-    return true
+    // Last, because it reads the whole description.
+    return matches(job.title, job.company, job.description, industryLabel(job.industry), placeText(job))
   }).sort((a, b) => compareJobs(a, b, filters.sort))
 }
 
@@ -223,7 +240,7 @@ export function filtersFromParams(params: URLSearchParams): Filters {
     regions: list('region').map(toRegionId).filter((id) => id !== null),
     types: list('type'),
     experience: list('experience'),
-    durations: list('duration').map((value) => (value.includes('month') ? value : `${value} months`)),
+    durations: list('duration').map((value) => (value.includes('month') || value === UNSTATED.value ? value : `${value} months`)),
     minPay: number('pay'),
     posted: number('posted'),
     sort: SORTS.some((option) => option.value === sort) ? sort : 'recent',

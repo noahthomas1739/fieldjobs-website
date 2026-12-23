@@ -1,6 +1,6 @@
 import type { User } from '@supabase/supabase-js'
 import { filterJobs, isOpen, noFilters, type Filters, type Job } from './listings'
-import { experienceShort, industryLabel, industryShort, rangesFor, regionLabel, regionShort, toIndustryId, toRegionId } from './options'
+import { ALERT_FREQUENCIES, experienceShort, industryLabel, industryShort, rangesFor, regionLabel, regionShort, toIndustryId, toRegionId, UNSTATED } from './options'
 import { stageOf } from './stages'
 import { dotted, plural } from './text'
 
@@ -83,7 +83,31 @@ export function alertFilters(alert: JobAlert): Filters {
     q: alert.keywords?.trim() ?? '',
     industries: industry ? [industry] : [],
     regions: region ? [region] : [],
-    experience: alert.classification ? rangesFor(alert.classification) : [],
+    // Most listings don't state a level, and someone waiting for work would rather hear about those than miss them.
+    experience: alert.classification ? [...rangesFor(alert.classification), UNSTATED.value] : [],
+  }
+}
+
+/** Names an alert after its search, so most people can accept it as is. */
+export function suggestName({ q, industries, regions }: Filters) {
+  const subject = q.trim() || (industries.length === 1 ? industryShort(industries[0]) : '')
+  const region = regions.length === 1 ? regions[0] : null
+  if (!subject && !region) return ''
+  const place = !region ? '' : region === 'nationwide' ? ' nationwide' : region === 'international' ? ' abroad'
+    : region === 'canada' || region === 'mexico' ? ` in ${regionShort(region)}` : ` in the ${regionShort(region)}`
+  const text = `${subject || 'New'} jobs${place}`
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** The alert someone asks for by ticking the box at sign-up. */
+export function tradeAlert(trade: string, home: string | null) {
+  const region = toRegionId(home)
+  return {
+    name: suggestName({ ...noFilters, q: trade, regions: region ? [region] : [] }),
+    // "Fitter/Welder (6G)" is three things to look for, not one.
+    keywords: trade.split(/[/;|(),]+/).map((part) => part.trim()).filter(Boolean).join(', '),
+    region: region ?? '',
+    frequency: 'daily',
   }
 }
 
@@ -97,6 +121,8 @@ export function alertFacts(alert: JobAlert) {
   ]
   return dotted(facts) || 'Every new job'
 }
+
+export const howOften = (alert: Pick<JobAlert, 'frequency'>) => ALERT_FREQUENCIES.find(({ value }) => value === alert.frequency)?.label ?? 'Once a day'
 
 /**
  * Open jobs worth a look, each with why. Alerts say most plainly what someone

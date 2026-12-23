@@ -11,11 +11,8 @@ import { Switch } from '@/components/ui/Field'
 import { toast } from '@/components/ui/Toast'
 import { errorText, request } from '@/lib/http'
 import { filterJobs, filtersToParams, type Job } from '@/lib/listings'
-import { ALERT_FREQUENCIES } from '@/lib/options'
-import { alertFacts, alertFilters, type JobAlert } from '@/lib/seeker'
+import { alertFacts, alertFilters, howOften, type JobAlert } from '@/lib/seeker'
 import { plural } from '@/lib/text'
-
-const howOften = (alert: JobAlert) => ALERT_FREQUENCIES.find(({ value }) => value === alert.frequency)?.label ?? 'Once a day'
 
 export function Alerts({ userId, alerts, jobs, loading, error, onChange, onEdit, onNew, onRetry }: {
   userId: string

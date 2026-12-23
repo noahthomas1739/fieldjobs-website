@@ -11,8 +11,8 @@ import { toast } from '@/components/ui/Toast'
 import { useValidation } from '@/components/ui/useValidation'
 import { errorText, request, RequestError } from '@/lib/http'
 import { noFilters, type Filters, type Job } from '@/lib/listings'
-import { ALERT_FREQUENCIES, EXPERIENCE_LEVELS, EXPERIENCE_YEARS, INDUSTRIES, REGIONS, regionShort, SEEKER_LEVELS, toIndustryId, toLevel, toRegionId } from '@/lib/options'
-import { nameFor, type JobAlert, type Profile } from '@/lib/seeker'
+import { ALERT_FREQUENCIES, EXPERIENCE_LEVELS, EXPERIENCE_YEARS, INDUSTRIES, REGIONS, SEEKER_LEVELS, toIndustryId, toLevel, toRegionId, UNSTATED } from '@/lib/options'
+import { nameFor, suggestName, type JobAlert, type Profile } from '@/lib/seeker'
 
 function Sent({ job, message, employerNotified, onClose }: { job: Job; message: string; employerNotified?: boolean; onClose: () => void }) {
   return (
@@ -125,18 +125,6 @@ export function ApplySheet({ job, user, onClose, onApplied }: {
   )
 }
 
-/** Suggests a name from what is being searched, so most people can accept it as is. */
-function suggestName({ q, industries, regions }: Filters) {
-  const industry = industries.length === 1 ? INDUSTRIES.find(({ value }) => value === industries[0])?.short : ''
-  const subject = q.trim() || industry
-  const region = regions.length === 1 ? regions[0] : null
-  if (!subject && !region) return ''
-  const place = !region ? '' : region === 'nationwide' ? ' nationwide' : region === 'international' ? ' abroad'
-    : region === 'canada' || region === 'mexico' ? ` in ${regionShort(region)}` : ` in the ${regionShort(region)}`
-  const text = `${subject || 'New'} jobs${place}`
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
 export function AlertSheet({ open, onClose, userId, filters, alert, onSaved }: {
   open: boolean
   onClose: () => void
@@ -151,7 +139,9 @@ export function AlertSheet({ open, onClose, userId, filters, alert, onSaved }: {
   const [name, setName] = useState('')
   const [named, setNamed] = useState(false)
   const { errors, setErrors, validate, onInput } = useValidation()
-  const level = filters?.experience.length === 1 ? toLevel(filters.experience[0]) : ''
+  // Alerts watch for one level, and "Expert" is two ranges of years in the filters.
+  const levels = new Set(filters?.experience.filter((range) => range !== UNSTATED.value).map(toLevel))
+  const level = levels.size === 1 ? [...levels][0] : ''
 
   useEffect(() => {
     if (!open) return
@@ -206,7 +196,7 @@ export function AlertSheet({ open, onClose, userId, filters, alert, onSaved }: {
         <div className="grid gap-5 sm:grid-cols-2">
           <SelectField label="Region" name="region" defaultValue={alert?.region ?? (filters?.regions.length === 1 ? filters.regions[0] : '')} placeholder="Anywhere" options={REGIONS} />
           <SelectField label="Industry" name="industry" defaultValue={alert?.industry ?? (filters?.industries.length === 1 ? filters.industries[0] : '')} placeholder="Any industry" options={INDUSTRIES} />
-          <SelectField label="Experience" name="classification" defaultValue={alert?.classification ?? level} placeholder="Any level" options={EXPERIENCE_LEVELS} />
+          <SelectField label="Experience" name="classification" defaultValue={alert?.classification ?? level} placeholder="Any level" options={EXPERIENCE_LEVELS} hint="Includes jobs that don’t say." />
           <SelectField label="How often" name="frequency" defaultValue={alert?.frequency ?? 'daily'} options={ALERT_FREQUENCIES} />
         </div>
         <TextField label="Name this alert" name="name" value={name} onChange={(event) => { setName(event.target.value); setNamed(!!event.target.value) }} placeholder="Nuclear jobs in the Southeast" required data-required="Give the alert a name so you can find it later" error={errors.name} />

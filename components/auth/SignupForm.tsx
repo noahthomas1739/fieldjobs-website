@@ -13,7 +13,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { accountTypeOf, type AccountType } from '@/lib/account'
 import { experienceShort, INDUSTRIES, levelForYears, toIndustryId } from '@/lib/options'
 import { FREE_POST_DAYS } from '@/lib/plans'
-import { accountDestination, sanitizeReturnTo, whatHappensNext, withReturnTo } from '@/lib/return-to'
+import { accountDestination, sanitizeReturnTo, setsUpAlert, whatHappensNext, withReturnTo } from '@/lib/return-to'
 import { completeSignupProfile } from '@/lib/signup-profile'
 import { createSupabaseBrowserClient } from '@/lib/supabase-browser'
 import { closeLayer, writeUrl } from '@/lib/url'
@@ -51,7 +51,7 @@ type Draft = typeof blank
 type TextKey = Exclude<keyof Draft, 'industries' | 'skills' | 'alerts'>
 
 /** What gets saved once they can sign in. Blank answers are left out. */
-function answersFrom(type: AccountType, draft: Draft) {
+function answersFrom(type: AccountType, draft: Draft, returnTo: string | null) {
   const shared = { first_name: draft.firstName.trim(), last_name: draft.lastName.trim(), phone: draft.phone.trim(), industries: draft.industries }
   const answers = type === 'employer'
     ? { ...shared, company_name: draft.company.trim(), contact_name: `${draft.firstName} ${draft.lastName}`.trim(), website: fullUrl(draft.website) }
@@ -59,6 +59,7 @@ function answersFrom(type: AccountType, draft: Draft) {
       ...shared, location: draft.location.trim(), specialization: draft.trade.trim(), classification: levelForYears(Number(draft.years)), years_experience: Number(draft.years),
       skills: draft.skills, willing_to_travel: draft.travel, desired_rate: draft.rate.trim(), availability_date: draft.available,
       has_security_clearance: !!draft.clearance, clearance_level: draft.clearance, linkedin_url: fullUrl(draft.linkedin), email_alerts: draft.alerts,
+      trade_alert: draft.alerts && !setsUpAlert(returnTo),
     }
   return Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== '' && !(Array.isArray(value) && !value.length)))
 }
@@ -133,7 +134,7 @@ export function SignupForm() {
         password: draft.password,
         options: {
           emailRedirectTo: confirmationUrl(returnTo),
-          data: { account_type: type, first_name: draft.firstName.trim(), last_name: draft.lastName.trim(), signup_profile: answersFrom(type, draft) },
+          data: { account_type: type, first_name: draft.firstName.trim(), last_name: draft.lastName.trim(), signup_profile: answersFrom(type, draft, returnTo) },
         },
       })
       if (error) {
@@ -230,7 +231,7 @@ export function SignupForm() {
             )}
 
             <div className="border-t border-line pt-3">
-              {seeker && <Checkbox label="Email me about new jobs that fit" checked={draft.alerts} onChange={(event) => set({ alerts: event.target.checked })} />}
+              {seeker && !setsUpAlert(returnTo) && <Checkbox label="Email me new jobs in my trade, once a day at most" checked={draft.alerts} onChange={(event) => set({ alerts: event.target.checked })} />}
               <Checkbox
                 name="terms"
                 required

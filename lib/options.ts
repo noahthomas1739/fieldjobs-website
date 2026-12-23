@@ -60,17 +60,18 @@ export const REGIONS = [
 
 export type RegionId = (typeof REGIONS)[number]['value']
 
-const states: Record<string, RegionId> = {}
+const states = new Map<string, RegionId>()
 const addStates = (region: RegionId, list: string) => list.split(',').forEach((entry) => {
-  const [code, name] = entry.split(':')
-  states[code.toLowerCase()] = region
-  states[name.toLowerCase()] = region
+  for (const name of entry.split(':')) states.set(name.toLowerCase(), region)
 })
 addStates('northeast', 'ME:Maine,NH:New Hampshire,VT:Vermont,MA:Massachusetts,RI:Rhode Island,CT:Connecticut,NY:New York,NJ:New Jersey,PA:Pennsylvania,DE:Delaware,MD:Maryland,DC:District of Columbia')
 addStates('southeast', 'VA:Virginia,WV:West Virginia,KY:Kentucky,TN:Tennessee,NC:North Carolina,SC:South Carolina,GA:Georgia,FL:Florida,AL:Alabama,MS:Mississippi,AR:Arkansas,LA:Louisiana')
 addStates('midwest', 'OH:Ohio,MI:Michigan,IN:Indiana,IL:Illinois,WI:Wisconsin,MN:Minnesota,IA:Iowa,MO:Missouri,ND:North Dakota,SD:South Dakota,NE:Nebraska,KS:Kansas')
 addStates('southwest', 'TX:Texas,OK:Oklahoma,NM:New Mexico,AZ:Arizona')
 addStates('west', 'CO:Colorado,WY:Wyoming,MT:Montana,ID:Idaho,UT:Utah,NV:Nevada,CA:California,OR:Oregon,WA:Washington,AK:Alaska,HI:Hawaii')
+
+/** "TN" or "Tennessee". */
+export const isState = (value: string) => states.has(value.trim().toLowerCase())
 
 /** Employer posts store a region; imported listings store a place such as "Oak Ridge, TN". */
 export function toRegionId(value: string | null | undefined): RegionId | null {
@@ -79,7 +80,8 @@ export function toRegionId(value: string | null | undefined): RegionId | null {
   const exact = REGIONS.find((region) => region.value === key)
   if (exact) return exact.value
   for (const part of key.split(',').map((piece) => piece.trim().replace(/\s+\d{5}(-\d{4})?$/, '')).reverse()) {
-    if (states[part]) return states[part]
+    const region = states.get(part)
+    if (region) return region
     if (part === 'canada') return 'canada'
     if (part === 'mexico') return 'mexico'
   }
@@ -120,14 +122,20 @@ export const EXPERIENCE_LEVELS: readonly Option[] = [
 /** Profiles also allow a specialist level. */
 export const SEEKER_LEVELS: readonly Option[] = [...EXPERIENCE_LEVELS, { value: 'specialist', label: 'Specialist' }]
 
+/** Picks the listings that leave something out. Imported ones never give a level or a duration. */
+export const UNSTATED = { value: 'unstated', label: 'Doesn’t say' } as const satisfies Option
+
 const levelsInRange: Record<string, string> = {
   '0-5': 'junior', '5-10': 'intermediate', '10-15': 'senior', '15-20': 'expert', '20+': 'expert',
 }
 
 /** Listings describe experience in years or as a level, so a range matches both. */
 export function matchesExperience(classification: string | null | undefined, range: string) {
-  return classification === range || (!!classification && levelsInRange[range] === classification)
+  const stated = (classification || UNSTATED.value).toLowerCase()
+  return stated === range || levelsInRange[range] === stated
 }
+
+export const matchesDuration = (duration: string | null | undefined, value: string) => (duration || UNSTATED.value) === value
 
 /** The year ranges a level covers: "expert" is both 15–20 and 20+. */
 export const rangesFor = (level: string) => Object.keys(levelsInRange).filter((range) => range === level || levelsInRange[range] === level)
@@ -146,7 +154,7 @@ export const DURATIONS: readonly Option[] = [
 ]
 
 export const ALERT_FREQUENCIES: readonly Option[] = [
-  { value: 'immediate', label: 'As soon as they’re posted' },
+  { value: 'immediate', label: 'Within the hour' },
   { value: 'daily', label: 'Once a day' },
   { value: 'weekly', label: 'Once a week' },
 ]

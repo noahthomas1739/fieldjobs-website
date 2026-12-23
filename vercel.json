@@ -6,6 +6,9 @@
   "schedules": {
     "end-paid-posts": { "schedule": "0 4 * * *", "timezone": "America/New_York", "path": "/api/expire-jobs" },
     "end-free-posts": { "schedule": "15 4 * * *", "timezone": "America/New_York", "path": "/api/free-job/expire-free-jobs" },
-    "post-ending-notices": { "schedule": "0 9 * * *", "timezone": "America/New_York", "path": "/api/check-expirations" }
+    "post-ending-notices": { "schedule": "0 9 * * *", "timezone": "America/New_York", "path": "/api/check-expirations" },
+    "job-alerts-within-the-hour": { "schedule": "5,35 * * * *", "timezone": "America/New_York", "path": "/api/job-alerts/send/immediate" },
+    "job-alerts-daily": { "schedule": "0 8 * * *", "timezone": "America/New_York", "path": "/api/job-alerts/send/daily" },
+    "job-alerts-weekly": { "schedule": "30 8 * * 1", "timezone": "America/New_York", "path": "/api/job-alerts/send/weekly" }
   }
 }

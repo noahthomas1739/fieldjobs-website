@@ -16,6 +16,8 @@ Use an existing FieldJobs schema for profiles, jobs, applications, and billing. 
 curl -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/expire-jobs
 ```
 
+Job alerts need a Resend key as well. In `job_alerts`, `last_sent` is how far an alert has looked, so it moves even when there was nothing to send, and `total_sent` counts the emails. Clear `last_sent` to have an alert look back over the last two weeks. The unsubscribe links are signed with the service role key, so replacing that key ends the links in emails already sent.
+
 ## Checks
 
 - `npm run lint` checks the app, libraries, and scripts.

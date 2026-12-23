@@ -56,7 +56,7 @@ export const POST = scheduled(async () => {
 
   let sent = 0
   for (const [index, group] of inGroups(emails, BATCH).entries()) {
-    sent += (await sendBatch(group, `post-ending/${today}/${index}`)).filter(Boolean).length
+    sent += (await sendBatch(group, `post-ending/${today}/${index}`)).filter((outcome) => outcome === 'sent').length
   }
   return { sent, failed: emails.length - sent }
 })

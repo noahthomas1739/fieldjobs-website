@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/Field'
 import { onDemand, Opening } from '@/components/ui/onDemand'
 import { Popover } from '@/components/ui/Popover'
 import { countFilters, filterJobs, noFilters, type Filters, type Job } from '@/lib/listings'
-import { DURATIONS, EXPERIENCE_YEARS, INDUSTRIES, JOB_TYPES, matchesExperience, REGIONS, toIndustryId, toRegionId, type Option } from '@/lib/options'
+import { DURATIONS, EXPERIENCE_YEARS, INDUSTRIES, JOB_TYPES, matchesDuration, matchesExperience, REGIONS, toIndustryId, toRegionId, UNSTATED, type Option } from '@/lib/options'
 
 const Sheet = onDemand(() => import('@/components/ui/Overlay').then((module) => module.Sheet), ({ open }) => open && <Opening />)
 
@@ -19,8 +19,8 @@ const facets: { key: ListKey; label: string; options: readonly Option[]; has: (j
   { key: 'industries', label: 'Industry', options: INDUSTRIES, has: (job, value) => toIndustryId(job.industry) === value },
   { key: 'regions', label: 'Region', options: REGIONS, has: (job, value) => toRegionId(job.region) === value },
   { key: 'types', label: 'Job type', options: JOB_TYPES, has: (job, value) => (job.jobType || '').toLowerCase().replaceAll('_', '-') === value },
-  { key: 'experience', label: 'Experience', options: EXPERIENCE_YEARS, has: (job, value) => matchesExperience(job.classification, value) },
-  { key: 'durations', label: 'Duration', options: DURATIONS, has: (job, value) => job.duration === value },
+  { key: 'experience', label: 'Experience', options: [...EXPERIENCE_YEARS, UNSTATED], has: (job, value) => matchesExperience(job.classification, value) },
+  { key: 'durations', label: 'Duration', options: [...DURATIONS, UNSTATED], has: (job, value) => matchesDuration(job.duration, value) },
 ]
 
 const postedOptions = [
@@ -36,7 +36,7 @@ function OptionList({ facet, jobs, filters, update, className }: { facet: (typeo
   const pool = filterJobs(jobs, { ...filters, [facet.key]: [] })
   const rows = facet.options
     .map((option) => ({ ...option, count: pool.filter((job) => facet.has(job, option.value)).length }))
-    .filter((option) => facet.key !== 'types' || option.count > 0 || selected.includes(option.value))
+    .filter((option) => (facet.key !== 'types' && option.value !== UNSTATED.value) || option.count > 0 || selected.includes(option.value))
   return (
     <div role="group" aria-label={facet.label} className={className}>
       {rows.map(({ value, label, count }) => {
