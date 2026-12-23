@@ -12,6 +12,7 @@
     "emails:send": "node scripts/email-outreach.js",
     "leads:health": "node scripts/lead-gen-health.js",
     "leads:boards": "node scripts/board-employers.js",
+    "site:smoke": "node scripts/site-smoke.js",
     "automation:all": "npm run jobs:aggregate && npm run leads:generate && npm run emails:send",
     "typecheck": "next typegen && tsc --noEmit"
   },
