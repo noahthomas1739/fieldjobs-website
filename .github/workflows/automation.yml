@@ -55,7 +55,6 @@ env:
   SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
   CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
   RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-  APOLLO_API_KEY: ${{ secrets.APOLLO_API_KEY }}
   SNOV_CLIENT_ID: ${{ secrets.SNOV_CLIENT_ID }}
   SNOV_CLIENT_SECRET: ${{ secrets.SNOV_CLIENT_SECRET }}
   HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
@@ -185,8 +184,8 @@ jobs:
                 `**Workflow run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                 '',
                 '**Common causes:**',
-                '- Snov (50/mo) and Hunter (50/mo) free credits exhausted (Apollo is off unless `APOLLO_MONTHLY_LIMIT` is set with a paid key) — check `email_service_usage` in Supabase',
-                '- A provider key is missing or rejected (`APOLLO_API_KEY`, `SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`) — run lead-gen-health for per-provider status',
+                '- Snov (50/mo) and Hunter (50/mo) free credits exhausted — check `email_service_usage` in Supabase',
+                '- A provider key is missing or rejected (`SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`) — run lead-gen-health for per-provider status',
                 '- All Claude suggestions were duplicate domains',
                 '- Email verification failures',
                 '',

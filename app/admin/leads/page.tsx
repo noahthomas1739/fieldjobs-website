@@ -16,8 +16,8 @@ type Run = {
   error_message?: string | null
 }
 type Stats = {
-  config: { hunterOk: boolean; snovOk: boolean; apolloOk: boolean }
-  quota: { hunter: QuotaSlot; snov: QuotaSlot; apollo: QuotaSlot; remaining: number }
+  config: { hunterOk: boolean; snovOk: boolean }
+  quota: { hunter: QuotaSlot; snov: QuotaSlot; remaining: number }
   leads: { total: number; newThisWeek: number; byStatus: Record<string, number> }
   recentRuns: { leadGenerator: Run[]; emailOutreach: Run[] }
   generatedAt: string
@@ -171,16 +171,9 @@ function LeadStats() {
             <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h2 className="mb-4 text-lg">Email finder configuration</h2>
               <div className="flex flex-wrap gap-2">
-                <StatusBadge ok={stats.config.apolloOk} label="Apollo" />
                 <StatusBadge ok={stats.config.snovOk} label="Snov" />
                 <StatusBadge ok={stats.config.hunterOk} label="Hunter" />
               </div>
-              {!stats.config.apolloOk && (
-                <p className="mt-3 text-sm text-amber-800">
-                  Add <code className="rounded bg-amber-50 px-1">APOLLO_API_KEY</code> to GitHub secrets. You can get a key in{' '}
-                  <a href="https://app.apollo.io/settings/integrations/api" target="_blank" rel="noreferrer" className="underline">Apollo settings</a>.
-                </p>
-              )}
               {!stats.config.snovOk && (
                 <p className="mt-3 text-sm text-amber-800">
                   Add <code className="rounded bg-amber-50 px-1">SNOV_CLIENT_ID</code> and{' '}
@@ -193,7 +186,6 @@ function LeadStats() {
             <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h2 className="mb-4 text-lg">Monthly quota</h2>
               <div className="space-y-4">
-                <QuotaBar name="Apollo" {...stats.quota.apollo} />
                 <QuotaBar name="Snov" {...stats.quota.snov} />
                 <QuotaBar name="Hunter" {...stats.quota.hunter} />
               </div>

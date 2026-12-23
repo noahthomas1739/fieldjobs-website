@@ -243,7 +243,7 @@ function summarizeProviders() {
 /**
  * Try all email finding methods in order:
  *   1. Website scraping (FREE, unlimited) — tries contact/about/team pages
- *   2. Apollo, Snov, Hunter — free-tier fallback chain, one credit pool each
+ *   2. Snov, Hunter — free-tier fallback chain, one credit pool each
  *
  * A provider is skipped once its free credits are used, or for the rest of the run
  * if its credentials are rejected or it reports a quota/rate limit.
@@ -540,7 +540,7 @@ function validateEmailServices() {
     }
   }
 
-  return { apolloOk: configured.apollo, snovOk: configured.snov, hunterOk: configured.hunter };
+  return { snovOk: configured.snov, hunterOk: configured.hunter };
 }
 
 /**
