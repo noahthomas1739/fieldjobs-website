@@ -22,7 +22,8 @@ export async function POST(request) {
     if (denied) return denied
 
     // Look the person up before charging, so a credit is never spent on nobody.
-    const { data: candidate, error: candidateError } = await supabase
+    const admin = createSupabaseAdminClient()
+    const { data: candidate, error: candidateError } = await admin
       .from('profiles')
       .select('*')
       .eq('id', profileId)
@@ -66,7 +67,7 @@ export async function POST(request) {
     }
 
     // Remember the unlock, so the details are still there next time.
-    const { error: logError } = await createSupabaseAdminClient()
+    const { error: logError } = await admin
       .from('profile_unlocks')
       .insert({
         employer_id: userId,

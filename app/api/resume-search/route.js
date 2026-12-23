@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { toCandidate, unlockedProfileIds } from '@/lib/candidates'
 import { searchFor } from '@/lib/listings'
 import { rangesFor } from '@/lib/options'
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 const SHOWN = 50
 // The most rows the database returns at once. Location and level narrow it down before this applies.
@@ -27,7 +27,7 @@ export async function GET(request) {
     const unlocked = await unlockedProfileIds(user.id)
 
     // Job seekers who have a résumé on file, most recently active first
-    let query = supabase
+    let query = createSupabaseAdminClient()
       .from('profiles')
       .select('*')
       .eq('account_type', 'job_seeker')
