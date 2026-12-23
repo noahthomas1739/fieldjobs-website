@@ -3,16 +3,19 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { PackChoices } from '@/components/employers/RateSheet'
 import { JobSummary } from '@/components/jobs/JobRow'
+import { ActionButton } from '@/components/ui/ActionButton'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/components/ui/cn'
-import { Badge } from '@/components/ui/Display'
+import { Badge, Notice } from '@/components/ui/Display'
 import { Choices, Segmented } from '@/components/ui/Field'
 import { Dialog } from '@/components/ui/Overlay'
 import type { useCheckout } from '@/hooks/useCheckout'
 import { useLast } from '@/hooks/useLast'
 import type { Purchase } from '@/lib/checkout'
+import { daysLeft } from '@/lib/employer'
 import { isUrgent, type Job } from '@/lib/listings'
 import { jobFeatures, plans, POST_DAYS, singlePost, usd, type Billing, type CreditPackId, type JobFeature, type PlanId } from '@/lib/plans'
+import { plural } from '@/lib/text'
 
 type Checkout = ReturnType<typeof useCheckout>
 
@@ -21,27 +24,33 @@ const Price = ({ children, unit }: { children: ReactNode; unit: string }) => (
 )
 
 /** Shows how a post would look with each upgrade before anyone pays for it. */
-export function BoostDialog({ boost, onClose, checkout }: {
+export function BoostDialog({ boost, planned, onRenew, onClose, checkout }: {
   boost: { job: Job; feature: JobFeature } | null
+  /** Plan subscribers can restart a post's clock. */
+  planned: boolean
+  onRenew: (job: Job) => Promise<void>
   onClose: () => void
   checkout: Checkout
 }) {
   const shown = useLast(boost)
   const [feature, setFeature] = useState<JobFeature>('featured')
-  useEffect(() => { if (boost) setFeature(boost.feature) }, [boost])
+  useEffect(() => { if (boost) setFeature(boost.feature) }, [boost?.job.id, boost?.feature])
   if (!shown) return null
 
   const { job } = shown
   const owned = { featured: !!job.isFeatured, urgent: isUrgent(job) }
   const featured = owned.featured || feature === 'featured'
   const urgent = owned.urgent || feature === 'urgent'
+  const { name, days } = jobFeatures[feature]
+  const left = daysLeft(job)
+  const cutShort = !owned[feature] && left !== null && left < days
   return (
     <Dialog
       open={!!boost}
       onClose={onClose}
       title="Make this post stand out"
       description={job.title}
-      footer={<Button variant="accent" className="w-full" disabled={owned[feature]} loading={checkout.pending === 'feature'} onClick={() => void checkout.buy({ kind: 'feature', feature, jobId: job.id })}>{owned[feature] ? `Already ${jobFeatures[feature].name.toLowerCase()}` : `Continue to checkout, ${usd(jobFeatures[feature].price)}`}</Button>}
+      footer={<Button variant="accent" className="w-full" disabled={owned[feature]} loading={checkout.pending === 'feature'} onClick={() => void checkout.buy({ kind: 'feature', feature, jobId: job.id })}>{owned[feature] ? `Already ${name.toLowerCase()}` : `Continue to checkout, ${usd(jobFeatures[feature].price)}`}</Button>}
     >
       <div className="rounded-xl bg-paper p-1.5">
         <p className="type-label px-2.5 pt-1 pb-1.5 text-[0.8125rem] text-mute">In search, it will look like this</p>
@@ -66,6 +75,12 @@ export function BoostDialog({ boost, onClose, checkout }: {
           }))}
         />
       </div>
+      {cutShort && (
+        <Notice tone="accent" role="status" className="mt-4 animate-rise">
+          <p>{left > 0 ? `This post has ${plural(left, 'day')} left` : 'This post ends today'}, and {name} stops when it does. You’d get {left > 0 ? `${left} of the ${days} days` : 'less than a day'}.</p>
+          {planned && !job.isFreeJob && <ActionButton size="sm" variant="outline" onAction={() => onRenew(job)} className="mt-2.5">Renew it for {POST_DAYS} days first</ActionButton>}
+        </Notice>
+      )}
     </Dialog>
   )
 }

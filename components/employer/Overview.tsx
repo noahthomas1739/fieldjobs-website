@@ -6,6 +6,7 @@ import { Horizon } from '@/components/brand/Horizon'
 import { SectionHeader } from '@/components/dashboard/Shell'
 import { JobSummary } from '@/components/jobs/JobRow'
 import { copyJobLink } from '@/components/jobs/share'
+import { ActionButton } from '@/components/ui/ActionButton'
 import { Button, buttonClass, textLink } from '@/components/ui/Button'
 import { cn } from '@/components/ui/cn'
 import { Badge, EmptyState, Initials, Meter, Panel, Skeleton } from '@/components/ui/Display'
@@ -20,7 +21,7 @@ import type { Allowance } from './JobComposer'
 import type { JobCounts } from './Jobs'
 import { Site } from './Site'
 
-type Task = { id: string; Icon: LucideIcon; title: ReactNode; detail: ReactNode; action: string; onAction: () => void; onDismiss?: () => void }
+type Task = { id: string; Icon: LucideIcon; title: ReactNode; detail: ReactNode; action: string; onAction: () => void | Promise<void>; onDismiss?: () => void }
 
 function Tasks({ tasks }: { tasks: Task[] }) {
   return (
@@ -35,7 +36,7 @@ function Tasks({ tasks }: { tasks: Task[] }) {
               <p className="text-[0.9375rem] leading-relaxed text-mute">{detail}</p>
             </div>
             <div className="flex items-center gap-1 max-sm:col-start-2">
-              <Button variant="outline" size="sm" onClick={onAction}>{action}</Button>
+              <ActionButton variant="outline" size="sm" onAction={onAction}>{action}</ActionButton>
               {onDismiss && <button type="button" aria-label="Dismiss" onClick={onDismiss} className={buttonClass({ variant: 'quiet', size: 'sm', square: true, className: 'text-mute' })}><X size={17} aria-hidden="true" /></button>}
             </div>
           </li>
@@ -171,8 +172,8 @@ export function Overview({ companyName, jobs, counts, people, analytics, account
   onApplicants: (job: Job) => void
   onApplicant: (applicant: Applicant) => void
   onBoost: (job: Job) => void
-  onRenew: (job: Job) => void
-  onResume: (job: Job) => void
+  onRenew: (job: Job) => Promise<void>
+  onResume: (job: Job) => Promise<void>
   onRepost: (job: Job) => void
   onDismissPrompt: (id: string | number) => void
 }) {

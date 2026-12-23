@@ -4,6 +4,7 @@ import { CopyPlus, EllipsisVertical, ExternalLink, Link2, PencilLine, Play, Plus
 import { useState } from 'react'
 import { SectionHeader } from '@/components/dashboard/Shell'
 import { copyJobLink } from '@/components/jobs/share'
+import { ActionButton } from '@/components/ui/ActionButton'
 import { Button, buttonClass, textLink } from '@/components/ui/Button'
 import { cn } from '@/components/ui/cn'
 import { Badge, EmptyState, Meter, Panel, Skeleton } from '@/components/ui/Display'
@@ -132,7 +133,7 @@ function EndedRow({ job, count, renewable, onApplicants, onRenew, onRepost, onRe
   count?: Count
   renewable: boolean
   onApplicants: () => void
-  onRenew: () => void
+  onRenew: () => Promise<void>
   onRepost: () => void
   onRemove: () => void
 }) {
@@ -145,7 +146,7 @@ function EndedRow({ job, count, renewable, onApplicants, onRenew, onRepost, onRe
       </div>
       <div>{!count ? <Skeleton className="h-9 w-16" /> : count.applicants ? <Applied count={count} onOpen={onApplicants} /> : <Stat value="0" label="applicants" />}</div>
       <div className="flex items-center gap-1 md:contents">
-        <Button variant="outline" size="sm" aria-label={`${renewable ? 'Renew' : 'Post again'}: ${job.title}`} onClick={renewable ? onRenew : onRepost} className="justify-self-start">{renewable && <RotateCw size={15} aria-hidden="true" />}{renewable ? 'Renew' : 'Post again'}</Button>
+        <ActionButton variant="outline" size="sm" aria-label={`${renewable ? 'Renew' : 'Post again'}: ${job.title}`} onAction={renewable ? onRenew : onRepost} className="justify-self-start">{renewable && <RotateCw size={15} aria-hidden="true" />}{renewable ? 'Renew' : 'Post again'}</ActionButton>
         <Button variant="quiet" square aria-label={`Remove ${job.title}`} onClick={onRemove} className="-mr-2 text-mute"><Trash2 size={17} aria-hidden="true" /></Button>
       </div>
     </div>
@@ -161,7 +162,7 @@ export function Jobs({ jobs, counts, planned, free, onCompose, onApplicants, onB
   onCompose: (edit?: Job['id']) => void
   onApplicants: (job: Job) => void
   onBoost: (job: Job) => void
-  onRenew: (job: Job) => void
+  onRenew: (job: Job) => Promise<void>
   onResume: (job: Job) => void
   /** Starts a new post from this one. */
   onRepost: (job: Job) => void

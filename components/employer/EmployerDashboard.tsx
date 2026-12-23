@@ -118,6 +118,9 @@ function Desk({ user }: { user: User }) {
   const used = jobs.filter((job) => !job.isFreeJob && !hasEnded(job)).length
   const limit = account?.active_jobs_limit ?? 0
   const overdue = isOverdue(account?.subscription)
+  const planned = !!account?.subscription && !overdue
+  // Follows the post, so a renewal made in the dialog shows there.
+  const boosting = useMemo(() => boost && { ...boost, job: jobs.find(({ id }) => id === boost.job.id) ?? boost.job }, [boost, jobs])
   const allowance: Allowance = offer.data?.eligible ? { kind: 'free' }
     : !account || isUnlimited(limit) ? { kind: 'open', left: Infinity }
     : limit > used ? { kind: 'open', left: limit - used }
@@ -227,7 +230,7 @@ function Desk({ user }: { user: User }) {
           companyName={companyName} jobs={jobs} counts={counts} people={people} analytics={numbers.data?.analytics ?? null} account={account} used={used} allowance={allowance} draft={startedDraft()}
           prompt={prompt ? { id: prompt.id, title: prompt.jobs?.title ?? 'Your free post' } : null}
           onSection={goTo} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onApplicant={openApplicant}
-          onBoost={(job) => setBoost({ job, feature: 'featured' })} onRenew={(job) => void putBack(job, 'renew')} onResume={(job) => void putBack(job, 'resume')} onRepost={(job) => void repost(job)} onDismissPrompt={dismissPrompt}
+          onBoost={(job) => setBoost({ job, feature: 'featured' })} onRenew={(job) => putBack(job, 'renew')} onResume={(job) => putBack(job, 'resume')} onRepost={(job) => void repost(job)} onDismissPrompt={dismissPrompt}
         />
       )
     }
@@ -257,7 +260,7 @@ function Desk({ user }: { user: User }) {
     if (celebrating) {
       return <Published job={celebrating.job} free={celebrating.free} onBoost={(feature) => setBoost({ job: celebrating.job, feature })} onAnother={() => compose()} onClose={() => { setPublished(null); goTo('jobs') }} />
     }
-    return <Jobs jobs={jobs} counts={counts} planned={!!account?.subscription && !overdue} free={allowance.kind === 'free'} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onBoost={(job) => setBoost({ job, feature: job.isFeatured ? 'urgent' : 'featured' })} onRenew={(job) => void putBack(job, 'renew')} onResume={(job) => void putBack(job, 'resume')} onRepost={(job) => void repost(job)} onChanged={() => void refresh()} />
+    return <Jobs jobs={jobs} counts={counts} planned={planned} free={allowance.kind === 'free'} onCompose={(edit) => compose(edit)} onApplicants={(job) => goTo('applications', { job: String(job.id) })} onBoost={(job) => setBoost({ job, feature: job.isFeatured ? 'urgent' : 'featured' })} onRenew={(job) => putBack(job, 'renew')} onResume={(job) => putBack(job, 'resume')} onRepost={(job) => void repost(job)} onChanged={() => void refresh()} />
   }
 
   return (
@@ -281,7 +284,7 @@ function Desk({ user }: { user: User }) {
         {content()}
       </Shell>
 
-      <BoostDialog boost={boost} onClose={() => setBoost(null)} checkout={checkout} />
+      <BoostDialog boost={boosting} planned={planned} onRenew={(job) => putBack(job, 'renew')} onClose={() => setBoost(null)} checkout={checkout} />
       <CreditsDialog open={buyingCredits} onClose={() => setBuyingCredits(false)} checkout={checkout} />
       <PublishDialog open={publishing} onClose={() => setPublishing(false)} checkout={checkout} plan={account?.subscription ? account.plan_type : null} overdue={overdue} onUpgrade={() => { setPublishing(false); setUpgrading(true); goTo('billing') }} onFix={() => void portal.open()} fixing={portal.opening} />
     </>
