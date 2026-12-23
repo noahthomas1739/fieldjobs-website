@@ -21,6 +21,12 @@ async function editJob(request, statusOnly) {
       job_type: jobData.jobType ? normalizeJobType(jobData.jobType) : undefined,
       hourly_rate: jobData.hourlyRate,
       description: jobData.description,
+      requirements: jobData.requirements,
+      benefits: jobData.benefits,
+      duration: jobData.duration,
+      classification: jobData.classification,
+      // An empty date clears the column; a missing one leaves it alone.
+      start_date: jobData.startDate === undefined ? undefined : jobData.startDate || null,
       contact_email: jobData.contactEmail,
     })
   }

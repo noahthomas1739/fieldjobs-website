@@ -1,14 +1,22 @@
 @import "tailwindcss";
 
-/* Shared FieldJobs design tokens */
-:root {
-  --background: #ffffff;
-  --foreground: #0f172a;
+/*
+ * FieldJobs design system
+ *
+ * The brand is near-black navy, azure blue and burnt orange. Navy is the field
+ * the logo sits on: navigation, hero and footer. Blue is for links, selections
+ * and everyday buttons. Orange is kept for the one action that commits something
+ * on a screen (search, apply, post, pay) and for anything someone is waiting on.
+ *
+ * One typeface, three widths. Wide for headlines, normal for reading, narrow for
+ * the labels on data, the way an equipment nameplate is stamped.
+ */
+@theme {
+  --font-sans: var(--font-gothic), 'Gothic Fallback', ui-sans-serif, system-ui, sans-serif;
 
-  /* Brand blue scale — primary actions, nav, headers, links (confident
-     "azure/cobalt" blue, anchored at brand-600, #1c64f2 — chosen for
-     trust/competence signaling without the flatness of a plain
-     navy/slate blue) */
+  --color-night: #101828;
+  --color-night-line: #364153;
+
   --color-brand-50: #ebf5ff;
   --color-brand-100: #e1effe;
   --color-brand-200: #c3ddfd;
@@ -20,131 +28,358 @@
   --color-brand-800: #1e429f;
   --color-brand-900: #233876;
 
-  /* Neutral slate scale — text, surfaces, borders */
-  --color-ink: #0f172a;      /* headings */
-  --color-body: #334155;     /* body copy */
-  --color-muted: #64748b;    /* secondary/metadata text */
-  --color-subtle: #94a3b8;   /* placeholders, disabled */
-  --color-surface: #f8fafc;  /* page/card background tint */
-  --color-surface-alt: #f1f5f9;
-  --color-border: #e2e8f0;
-
-  /* Warm orange accent — secondary CTAs, "urgent"/"featured" badges, and
-     the complementary pop against the blue brand color. accent-700 is a
-     hover/active-darken shade (brand already carries 700-900 for the same
-     purpose; accent needed one once its role grew beyond a single sparing
-     highlight). */
   --color-accent-50: #fff7ed;
   --color-accent-200: #fed7aa;
   --color-accent-500: #fb923c;
   --color-accent-600: #c2410c;
   --color-accent-700: #9a3412;
 
-  /* Tier-differentiation colors (pricing tiers, e.g. Enterprise vs
-     Unlimited) — violet for the mid/"best value" tier, indigo for the top
-     tier, so each paid step up reads as a deliberate upgrade without
-     competing with brand blue or accent orange for attention. */
-  --color-tier2-50: #f5f3ff;
-  --color-tier2-200: #ddd6fe;
-  --color-tier2-300: #c4b5fd;
-  --color-tier2-500: #8b5cf6;
-  --color-tier2-600: #7c3aed;
-  --color-tier2-700: #6d28d9;
+  --color-ink: #0f172a;
+  --color-body: #334155;
+  --color-mute: #566378;
+  --color-faint: #64748b;
+  --color-control: #7f8da3;
+  --color-line: #e2e8f0;
+  --color-hair: #f1f5f9;
+  --color-paper: #f8fafc;
 
-  --color-tier3-50: #eef2ff;
-  --color-tier3-200: #c7d2fe;
-  --color-tier3-300: #a5b4fc;
-  --color-tier3-500: #6366f1;
-  --color-tier3-600: #4f46e5;
-  --color-tier3-700: #4338ca;
+  --color-go-50: #f0fdf4;
+  --color-go-200: #bbf7d0;
+  --color-go-600: #16a34a;
+  --color-go-700: #15803d;
+  --color-stop-50: #fef2f2;
+  --color-stop-200: #fecaca;
+  --color-stop-600: #dc2626;
+  --color-stop-700: #b91c1c;
 
-  /* Semantic status colors */
-  --color-success: #16a34a;
-  --color-success-bg: #f0fdf4;
-  --color-warning: #d97706;
-  --color-warning-bg: #fffbeb;
-  --color-danger: #dc2626;
-  --color-danger-bg: #fef2f2;
+  --shadow-float: 0 1px 2px rgb(15 23 42 / 0.06), 0 12px 32px -8px rgb(15 23 42 / 0.22);
+  --shadow-sheet: 0 0 0 1px rgb(15 23 42 / 0.05), 0 24px 64px -12px rgb(15 23 42 / 0.35);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-rise: rise 420ms var(--ease-out) backwards;
+  --animate-fade: fade 220ms ease-out backwards;
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+  --animate-pop: pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+  @keyframes pop {
+    40% { transform: scale(1.22); }
+  }
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans-base);
-  --font-mono: var(--font-geist-mono);
-
-  --color-brand-50: var(--color-brand-50);
-  --color-brand-100: var(--color-brand-100);
-  --color-brand-200: var(--color-brand-200);
-  --color-brand-300: var(--color-brand-300);
-  --color-brand-400: var(--color-brand-400);
-  --color-brand-500: var(--color-brand-500);
-  --color-brand-600: var(--color-brand-600);
-  --color-brand-700: var(--color-brand-700);
-  --color-brand-800: var(--color-brand-800);
-  --color-brand-900: var(--color-brand-900);
-
-  --color-accent-50: var(--color-accent-50);
-  --color-accent-200: var(--color-accent-200);
-  --color-accent-500: var(--color-accent-500);
-  --color-accent-600: var(--color-accent-600);
-  --color-accent-700: var(--color-accent-700);
-
-  --color-tier2-50: var(--color-tier2-50);
-  --color-tier2-200: var(--color-tier2-200);
-  --color-tier2-300: var(--color-tier2-300);
-  --color-tier2-500: var(--color-tier2-500);
-  --color-tier2-600: var(--color-tier2-600);
-  --color-tier2-700: var(--color-tier2-700);
-
-  --color-tier3-50: var(--color-tier3-50);
-  --color-tier3-200: var(--color-tier3-200);
-  --color-tier3-300: var(--color-tier3-300);
-  --color-tier3-500: var(--color-tier3-500);
-  --color-tier3-600: var(--color-tier3-600);
-  --color-tier3-700: var(--color-tier3-700);
-
-  --color-ink: var(--color-ink);
-  --color-body: var(--color-body);
-  --color-muted: var(--color-muted);
-  --color-subtle: var(--color-subtle);
-  --color-surface: var(--color-surface);
-  --color-surface-alt: var(--color-surface-alt);
-  --color-border: var(--color-border);
+/*
+ * What people read until Special Gothic arrives: Arial (or Roboto), scaled to
+ * take up the same room at each width the design uses, so nothing moves when
+ * the real letters land. Ratios were measured in the browser over running text.
+ */
+@font-face { /* labels */
+  font-family: 'Gothic Fallback';
+  src: local("Arial"), local("ArialMT"), local("Roboto");
+  font-weight: 400 700;
+  font-stretch: 75% 88%;
+  size-adjust: 79.7%;
+  ascent-override: 126.7%;
+  descent-override: 36.4%;
+  line-gap-override: 0%;
+}
+@font-face { /* figures */
+  font-family: 'Gothic Fallback';
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold");
+  font-weight: 400 700;
+  font-stretch: 89% 97%;
+  size-adjust: 87.0%;
+  ascent-override: 116.1%;
+  descent-override: 33.3%;
+  line-gap-override: 0%;
+}
+@font-face { /* text */
+  font-family: 'Gothic Fallback';
+  src: local("Arial"), local("ArialMT"), local("Roboto");
+  font-weight: 400 549;
+  font-stretch: 98% 108%;
+  size-adjust: 94.5%;
+  ascent-override: 106.9%;
+  descent-override: 30.7%;
+  line-gap-override: 0%;
+}
+@font-face { /* bold text */
+  font-family: 'Gothic Fallback';
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold");
+  font-weight: 550 700;
+  font-stretch: 98% 102%;
+  size-adjust: 92.5%;
+  ascent-override: 109.2%;
+  descent-override: 31.4%;
+  line-gap-override: 0%;
+}
+@font-face { /* headings */
+  font-family: 'Gothic Fallback';
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold");
+  font-weight: 550 700;
+  font-stretch: 103% 108%;
+  size-adjust: 97.8%;
+  ascent-override: 103.3%;
+  descent-override: 29.7%;
+  line-gap-override: 0%;
+}
+@font-face { /* titles */
+  font-family: 'Gothic Fallback';
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold");
+  font-weight: 400 700;
+  font-stretch: 109% 117%;
+  size-adjust: 107.2%;
+  ascent-override: 94.2%;
+  descent-override: 27.1%;
+  line-gap-override: 0%;
+}
+@font-face { /* display */
+  font-family: 'Gothic Fallback';
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold");
+  font-weight: 400 700;
+  font-stretch: 118% 125%;
+  size-adjust: 117.9%;
+  ascent-override: 85.7%;
+  descent-override: 24.6%;
+  line-gap-override: 0%;
 }
 
-body {
-  background: var(--background);
-  color: var(--color-body);
-  font-family: var(--font-sans-base), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-/* Disciplined type hierarchy for a polished B2B product.
-   Default heading weight/tracking so pages that use plain <h1>-<h3> tags
-   (job detail modals, legal pages, etc.) get consistent styling for free;
-   pages using Tailwind utility classes can still override per element. */
 @layer base {
-  h1, h2, h3, h4 {
-    color: var(--color-ink);
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    line-height: 1.2;
+  html {
+    color-scheme: light;
+    -webkit-tap-highlight-color: transparent;
+    scroll-padding-top: 5rem;
   }
 
-  p {
-    line-height: 1.6;
+  body {
+    background: var(--color-paper);
+    color: var(--color-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4 { color: var(--color-ink); }
+
+  p { text-wrap: pretty; }
+
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary, label:has(input[type="radio"], input[type="checkbox"]) {
+    cursor: pointer;
+  }
+
+  ::selection { background: var(--color-accent-200); color: var(--color-ink); }
+
+  ::placeholder { color: var(--color-faint); opacity: 1; }
+
+  /* The focus ring follows the surface it sits on. */
+  :root { --ring: var(--color-brand-700); }
+  .on-dark { --ring: #ffffff; }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  :where([tabindex="-1"]):focus-visible { outline: none; }
+
+  input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+  dialog, [popover] { color: inherit; }
+}
+
+/* Type roles */
+@utility type-display {
+  font-stretch: 122%;
+  font-weight: 660;
+  letter-spacing: -0.024em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+@utility type-title {
+  font-stretch: 113%;
+  font-weight: 640;
+  letter-spacing: -0.016em;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+@utility type-heading {
+  font-stretch: 105%;
+  font-weight: 620;
+  letter-spacing: -0.008em;
+  line-height: 1.28;
+}
+@utility type-label {
+  font-stretch: 82%;
+  font-weight: 500;
+  letter-spacing: 0.006em;
+}
+@utility type-figure {
+  font-stretch: 94%;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native select with a drawn chevron, so it matches the inputs around it. */
+@utility select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23334155' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.5 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  padding-right: 2.25rem;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* Slider with a filled track; set --fill to the value as a percentage. */
+@utility range {
+  appearance: none;
+  height: 1.75rem;
+  cursor: pointer;
+  background: linear-gradient(var(--color-brand-600), var(--color-brand-600)) 0 50% / var(--fill, 0%) 0.375rem no-repeat,
+    linear-gradient(var(--color-line), var(--color-line)) 0 50% / 100% 0.375rem no-repeat;
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--color-brand-600);
+    background: linear-gradient(90deg, transparent 6px, var(--color-brand-300) 6px 7px, transparent 7px 10px, var(--color-brand-300) 10px 11px, transparent 11px) center / 17px 8px no-repeat, white;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 0.25);
+    transition: transform 150ms var(--ease-out);
+  }
+  &::-moz-range-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--color-brand-600);
+    background: white;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 0.25);
+  }
+  &:active::-webkit-slider-thumb { transform: scale(1.08); }
+}
+
+/* Fades the edges of a horizontal scroller to show there is more. */
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent, black 1.25rem, black calc(100% - 1.25rem), transparent);
+}
+
+/*
+ * Overlay motion. Radix keeps an element mounted until its closing keyframes
+ * finish, so exits are keyframes rather than transitions.
+ */
+@layer components {
+  .overlay-scrim[data-state="open"] { animation: scrim-in 240ms ease-out; }
+  .overlay-scrim[data-state="closed"] { animation: scrim-out 200ms ease-in forwards; }
+
+  .overlay-dialog[data-state="open"] { animation: dialog-in 320ms var(--ease-out); }
+  .overlay-dialog[data-state="closed"] { animation: dialog-out 160ms ease-in forwards; }
+
+  .overlay-sheet[data-state="open"] { animation: sheet-in 420ms var(--ease-sheet); }
+  .overlay-sheet[data-state="closed"] { animation: sheet-out 260ms var(--ease-sheet) forwards; }
+
+  .overlay-pop { transform-origin: var(--radix-popover-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin)); }
+  .overlay-pop[data-state="open"] { animation: pop-in 180ms var(--ease-out); }
+  .overlay-pop[data-state="closed"] { animation: pop-out 110ms ease-in forwards; }
+
+  @keyframes scrim-in { from { opacity: 0; } }
+  @keyframes scrim-out { to { opacity: 0; } }
+  @keyframes dialog-in { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
+  @keyframes dialog-out { to { opacity: 0; transform: translateY(6px) scale(0.985); } }
+  @keyframes sheet-in { from { transform: translateY(100%); } }
+  @keyframes sheet-out { to { transform: translateY(100%); } }
+  @keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+  @keyframes pop-out { to { opacity: 0; transform: scale(0.98); } }
+
+  @media (width >= 40rem) {
+    .overlay-sheet[data-state="open"] { animation-name: sheet-in-side; }
+    .overlay-sheet[data-state="closed"] { animation-name: sheet-out-side; }
+    @keyframes sheet-in-side { from { transform: translateX(100%); } }
+    @keyframes sheet-out-side { to { transform: translateX(100%); } }
   }
 }
 
-:where(a, button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--color-brand-800);
-  outline-offset: 2px;
+/*
+ * Site drawings (components/brand/Structures.tsx). Lines trace themselves once,
+ * then the few parts that would really be moving keep moving.
+ */
+@property --drawing-fill {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
 }
 
-:where(nav, footer) :where(a, button):focus-visible {
-  outline-color: var(--color-brand-300);
+@layer components {
+  .drawing { overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .drawing .fine { stroke-width: 1; opacity: 0.62; }
+  .drawing .hidden-line { stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.5; }
+  .drawing .solid { fill: var(--drawing-fill); }
+  .drawing .lamp { fill: var(--color-accent-500); stroke: none; }
+
+  .drawing-trace :is(path, line, circle, rect, ellipse, polyline):not(.hidden-line, .lamp, .static) {
+    animation: trace 1100ms cubic-bezier(0.5, 0, 0.15, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .drawing-trace :is(.hidden-line, .lamp) {
+    animation: fade 500ms ease-out backwards;
+    animation-delay: calc(var(--i, 0) * 60ms + 800ms);
+  }
+  @keyframes trace {
+    from { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+    to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+  }
+
+  .turn { animation: turn var(--period, 12s) linear infinite; transform-box: view-box; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+
+  .beacon { animation: beacon 3.2s ease-in-out infinite; animation-delay: var(--delay, 0s); }
+  @keyframes beacon { 0%, 62%, 100% { opacity: 0.18; } 70%, 80% { opacity: 1; } }
+
+  .drift { opacity: 0; animation: drift 7s ease-out infinite; animation-delay: var(--delay, 0s); }
+  @keyframes drift {
+    0% { opacity: 0; transform: translate(0, 6px); }
+    25% { opacity: 0.55; }
+    100% { opacity: 0; transform: translate(9px, -20px); }
+  }
+
+  .travel { animation: travel 16s ease-in-out infinite alternate; }
+  @keyframes travel { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--run, 26px)); } }
+
+  .swell { animation: swell 5s ease-in-out infinite alternate; }
+  @keyframes swell { to { transform: translate(4px, 1px); } }
+
+  .flare { transform-origin: 50% 100%; transform-box: fill-box; animation: flare 1.9s ease-in-out infinite alternate; }
+  @keyframes flare { 0% { transform: scale(1, 0.86); } 40% { transform: scale(0.9, 1.06) skewX(-3deg); } 100% { transform: scale(1.05, 0.94) skewX(4deg); } }
+
+  [data-resting] .drawing * { animation-play-state: paused; }
+}
+
+/* <details> that opens smoothly where the browser can animate to auto height. */
+@layer components {
+  .disclosure { interpolate-size: allow-keywords; }
+  .disclosure::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition: block-size 320ms var(--ease-out), content-visibility 320ms allow-discrete;
+  }
+  .disclosure[open]::details-content { block-size: auto; }
+}
+
+/* A checkmark that draws itself after something succeeds. */
+@layer components {
+  .check-ring { stroke-dasharray: 1; animation: trace 520ms var(--ease-out) backwards; }
+  .check-tick { stroke-dasharray: 1; animation: trace 320ms 300ms var(--ease-out) backwards; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -152,8 +387,10 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
   }
 }

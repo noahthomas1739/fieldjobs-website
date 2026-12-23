@@ -1,5 +1,7 @@
 import { createSupabaseRouteClient } from '@/lib/supabase-server'
-import { emailTemplates, sendEmail } from '@/lib/email'
+import { render } from '@react-email/render'
+import { PostEndingEmail } from '@/emails/PostEnding'
+import { sendEmail } from '@/lib/email'
 
 export async function POST() {
   try {
@@ -34,9 +36,11 @@ export async function POST() {
       
       // Send email 7 days before expiration AND 1 day before expiration
       if (daysLeft === 7 || daysLeft === 1) {
+        const when = daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`
         const result = await sendEmail({
           to: job.profiles.email,
-          ...emailTemplates.expirationWarning(job.title, daysLeft),
+          subject: `Your FieldJobs post ends ${when}`,
+          html: await render(PostEndingEmail({ jobTitle: job.title, when })),
         })
         if (result.success) emailsSent++
       }

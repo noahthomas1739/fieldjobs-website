@@ -1,5 +1,7 @@
+import { isOverdue } from '@/lib/employer'
 import { deleteJob, normalizeJobType } from '@/lib/jobs'
-import { cleanJobDescriptionText } from '@/lib/sanitizeJobText'
+import { byNewest, fetchExternalJobs, toEmployerListing } from '@/lib/public-jobs'
+import { currentSubscription, postAllowance } from '@/lib/subscriptions'
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
@@ -73,126 +75,9 @@ export async function GET(request) {
       return Response.json({ error: 'Database error: ' + error.message }, { status: 500 })
     }
 
-    // For public listings, also fetch aggregated jobs from external sources
-    let aggregatedJobs = []
-    if (!userId) {
-      const { data: extJobs, error: extError } = await supabase
-        .from('aggregated_jobs')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false })
-        .limit(limit)
-      
-      if (!extError && extJobs) {
-        aggregatedJobs = extJobs
-      }
-    }
-
-    // Transform the data to match homepage format
-    const now = new Date()
-    const transformedJobs = jobs.map(job => {
-      // Check if featured/urgent periods have expired
-      const isFeaturedActive = job.is_featured && 
-        (!job.featured_until || new Date(job.featured_until) > now)
-      
-      const isUrgentActive = job.is_urgent && 
-        (!job.urgent_until || new Date(job.urgent_until) > now)
-
-      // Build badges array including featured/urgent status
-      const badges = []
-      
-      if (isFeaturedActive) badges.push('featured')
-      if (isUrgentActive) badges.push('urgent')
-      if (job.urgent && !isUrgentActive) badges.push('urgent') // Fallback to old urgent system
-      if (job.high_priority) badges.push('high-pay')
-      if (job.popular) badges.push('popular')
-
-      return {
-        id: job.id,
-        title: job.title,
-        company: job.company,
-        region: job.region,
-        hourlyRate: job.hourly_rate,
-        hourly_rate: job.hourly_rate, // Keep both for compatibility
-        description: job.description,
-        requirements: job.requirements || '', // Add for dashboard compatibility
-        benefits: job.benefits || '', // Add for dashboard compatibility
-        contactEmail: job.contact_email,
-        contact_email: job.contact_email, // Keep both for compatibility
-        contactPhone: job.contact_phone,
-        contact_phone: job.contact_phone, // Keep both for compatibility
-        jobType: job.job_type,
-        primaryIndustry: job.primary_industry,
-        type: job.primary_industry, // For filtering
-        industry: job.primary_industry, // For dashboard compatibility
-        classification: job.classification || 'intermediate', // Default for dashboard
-        discipline: 'general', // Default since not in your schema
-        duration: job.duration || '', // Add for dashboard compatibility
-        start_date: job.start_date, // Add for dashboard compatibility
-        startDate: job.start_date, // Keep both for compatibility
-        postedDays: Math.floor((new Date() - new Date(job.created_at)) / (1000 * 60 * 60 * 24)),
-        badges: badges,
-        status: job.status,
-        expiresAt: job.expiry_date,
-        createdAt: job.created_at,
-        created_at: job.created_at, // Keep both for compatibility
-        location: job.region, // Fallback
-        views: job.views || 0,
-        employer_id: job.employer_id, // Add for dashboard compatibility
-        // Add featured/urgent status for frontend
-        isFeatured: isFeaturedActive,
-        isUrgent: isUrgentActive,
-        featuredUntil: job.featured_until,
-        urgentUntil: job.urgent_until
-      }
-    })
-
-    // Transform aggregated jobs to match the same format
-    const transformedAggregatedJobs = aggregatedJobs.map(job => ({
-      id: job.id,
-      title: job.title,
-      company: job.company_name,
-      region: job.location,
-      hourlyRate: job.salary_min ? `$${Math.round(job.salary_min / 2080)}/hr` : null, // Convert annual to hourly estimate
-      hourly_rate: job.salary_min ? Math.round(job.salary_min / 2080) : null,
-      description: cleanJobDescriptionText(job.description),
-      requirements: '',
-      benefits: '',
-      contactEmail: null,
-      contact_email: null,
-      contactPhone: null,
-      contact_phone: null,
-      jobType: job.employment_type || 'full_time',
-      primaryIndustry: job.industry,
-      type: job.industry,
-      industry: job.industry,
-      classification: 'intermediate',
-      discipline: 'general',
-      duration: '',
-      start_date: null,
-      startDate: null,
-      postedDays: Math.floor((now - new Date(job.created_at)) / (1000 * 60 * 60 * 24)),
-      badges: [],
-      status: 'active',
-      expiresAt: job.expires_at,
-      createdAt: job.created_at,
-      created_at: job.created_at,
-      location: job.location,
-      views: 0,
-      employer_id: null,
-      isFeatured: false,
-      isUrgent: false,
-      // Mark as external job with apply link
-      isExternal: true,
-      externalUrl: job.external_url,
-      source: job.source
-    }))
-
-    // Combine employer jobs and aggregated jobs
-    const allJobs = [...transformedJobs, ...transformedAggregatedJobs]
-    
-    // Sort by most recent first
-    allJobs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    // Public listings also include jobs gathered from external sources
+    const externalJobs = userId ? [] : await fetchExternalJobs(supabase, limit)
+    const allJobs = [...jobs.map(toEmployerListing), ...externalJobs].sort(byNewest)
 
     return Response.json({ 
       jobs: allJobs,
@@ -250,48 +135,22 @@ export async function POST(request) {
     const denied = await checkAccount(supabase, finalEmployerId)
     if (denied) return denied
 
-    // Get user's active jobs count
-    const { count: activeJobsCount } = await supabase
+    // The free post has an endpoint of its own, and never uses up a paid slot
+    const { data: activeJobs, error: activeError } = await supabase
       .from('jobs')
-      .select('*', { count: 'exact', head: true })
+      .select('id, is_free_job')
       .eq('employer_id', finalEmployerId)
       .eq('active', true)
+    if (activeError) throw activeError
+    const paidJobsCount = activeJobs.filter((job) => !job.is_free_job).length
 
-    // Check subscription/limits
-    const { data: subscription } = await supabase
-      .from('subscriptions')
-      .select('active_jobs_limit, plan_type')
-      .eq('user_id', finalEmployerId)
-      .eq('status', 'active')
-      .single()
+    const subscription = await currentSubscription(supabase, finalEmployerId)
+    const { limit } = await postAllowance(supabase, finalEmployerId, subscription)
 
-    // Check if they have available credits from single job purchases
-    const { data: payments } = await supabase
-      .from('stripe_payments')
-      .select('*')
-      .eq('user_id', finalEmployerId)
-      .eq('payment_type', 'single_job')
-
-    const singleJobCredits = payments?.length || 0
-    const subscriptionLimit = subscription?.active_jobs_limit || 0
-    const totalAllowedJobs = subscriptionLimit + singleJobCredits
-
-    // Allow posting if they haven't reached their limit
-    if (activeJobsCount >= totalAllowedJobs && totalAllowedJobs > 0) {
-      return Response.json({ 
-        error: 'Job limit reached',
-        message: `You have ${activeJobsCount} active jobs. Your limit is ${totalAllowedJobs}. Please upgrade your plan or purchase additional job postings.`,
-        needsUpgrade: true
-      }, { status: 403 })
-    }
-
-    // If they have 0 allowed jobs and 0 active jobs, this is their first free job
-    const isFirstFreeJob = totalAllowedJobs === 0 && activeJobsCount === 0
-
-    if (!isFirstFreeJob && totalAllowedJobs === 0) {
-      return Response.json({ 
-        error: 'No job postings available',
-        message: 'Please purchase a subscription or single job posting to continue.',
+    if (paidJobsCount >= limit) {
+      return Response.json({
+        error: isOverdue(subscription) ? 'Your last payment didn’t go through, so your plan can’t publish yet'
+          : limit ? `All ${limit} of your posts are live` : 'You need a plan or a single post to publish',
         needsUpgrade: true
       }, { status: 403 })
     }

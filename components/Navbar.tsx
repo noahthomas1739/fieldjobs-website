@@ -1,101 +1,127 @@
 'use client'
 
+import { Bell, BriefcaseBusiness, FileText, LayoutDashboard, LogOut, Menu as MenuIcon, UserRound, UsersRound, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import { Menu, X } from 'lucide-react'
+import { AccountButton } from '@/components/AccountButton'
+import { Logo } from '@/components/brand/Logo'
+import { ButtonLink, buttonClass } from '@/components/ui/Button'
+import { cn } from '@/components/ui/cn'
+import { onDemand } from '@/components/ui/onDemand'
 import { useAuth } from '@/hooks/useAuth'
+import { accountTypeOf } from '@/lib/account'
+
+// Only people who are signed in need the menu, so nobody else downloads it. A press before it arrives opens it once it does.
+const AccountMenu = onDemand(
+  () => import('@/components/AccountMenu').then((module) => module.AccountMenu),
+  ({ initial, onOpenChange }) => <AccountButton initial={initial} onClick={() => onOpenChange(true)} />,
+)
 
 const links = [
-  { href: '/', label: 'Find Jobs' },
-  { href: '/employers', label: 'Employers' },
+  { href: '/', label: 'Find jobs' },
+  { href: '/employers', label: 'For employers' },
   { href: '/resources', label: 'Resources' },
 ]
 
-const primaryAction = 'min-h-11 items-center justify-center rounded-md bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700'
-const secondaryAction = 'min-h-11 items-center justify-center rounded-md border border-gray-400 px-3 text-sm text-white hover:bg-white hover:text-gray-900'
+const accountLinks = {
+  employer: [
+    { href: '/employer', label: 'Dashboard', Icon: LayoutDashboard },
+    { href: '/employer?tab=jobs', label: 'Job postings', Icon: BriefcaseBusiness },
+    { href: '/employer?tab=applications', label: 'Applicants', Icon: UsersRound },
+    { href: '/employer?tab=profile', label: 'Company profile', Icon: UserRound },
+  ],
+  job_seeker: [
+    { href: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+    { href: '/dashboard?tab=applied', label: 'Applications', Icon: FileText },
+    { href: '/dashboard?tab=alerts', label: 'Job alerts', Icon: Bell },
+    { href: '/dashboard?tab=profile', label: 'Profile and résumé', Icon: UserRound },
+  ],
+}
 
 export function Navbar() {
   const { user, loading, signOut } = useAuth()
   const pathname = usePathname()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const menuButton = useRef<HTMLButtonElement>(null)
-  const accountType = user?.user_metadata?.account_type || user?.app_metadata?.account_type || user?.user_metadata?.accountType
-  const accountHref = accountType === 'employer' ? '/employer' : accountType ? '/dashboard' : '/auth/account-type'
-  const accountLabel = accountType === 'employer' ? 'Dashboard' : accountType ? 'My Profile' : 'Finish setup'
+  const type = accountTypeOf(user)
+  const initial = (user?.user_metadata?.first_name || user?.user_metadata?.company_name || user?.email || '?').charAt(0).toUpperCase()
+  const items = type ? accountLinks[type] : [{ href: '/auth/account-type', label: 'Finish setup', Icon: UserRound }]
 
-  useEffect(() => {
-    setMenuOpen(false)
-  }, [pathname])
+  useEffect(() => { setOpen(false) }, [pathname])
 
   return (
     <nav
-      aria-label="Main navigation"
-      className="sticky top-0 z-50 bg-gray-900 text-white"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
-      }}
+      aria-label="Main"
+      className="on-dark relative z-50 bg-night text-white"
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && menuOpen) {
-          setMenuOpen(false)
-          menuButton.current?.focus()
-        }
+        if (event.key !== 'Escape' || !open) return
+        setOpen(false)
+        menuButton.current?.focus()
       }}
     >
-      <div className="relative mx-auto max-w-6xl px-4">
-        <div className="flex h-16 items-center justify-between gap-3">
-          <Link href="/" className="flex min-h-11 shrink-0 items-center rounded hover:opacity-90" onClick={() => setMenuOpen(false)}>
-            <img src="/fieldjobs-logo.svg" alt="FieldJobs home" className="h-8 w-auto sm:h-10" />
-          </Link>
+      <div className="mx-auto flex h-16 max-w-[88rem] items-center gap-2 px-4 sm:px-6 lg:px-8">
+        <Link href="/" aria-label="FieldJobs home" className="flex min-h-11 items-center rounded-lg"><Logo priority /></Link>
 
-          <div className="hidden items-center gap-6 md:flex">
-            {links.map(({ href, label }) => (
-              <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} className="rounded py-2 text-gray-200 hover:text-white aria-[current=page]:text-white aria-[current=page]:underline aria-[current=page]:underline-offset-4">
-                {label}
-              </Link>
-            ))}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {!loading && (user ? (
-              <Link href={accountHref} className={`inline-flex ${primaryAction}`} onClick={() => setMenuOpen(false)}>{accountLabel}</Link>
-            ) : (
-              <Link href="/auth/login" className={`inline-flex ${secondaryAction}`} onClick={() => setMenuOpen(false)}>Log in</Link>
-            ))}
-            {!loading && (user ? (
-              <button type="button" onClick={signOut} className={`hidden md:inline-flex ${secondaryAction}`}>Log out</button>
-            ) : (
-              <Link href="/employers" className={`hidden md:inline-flex ${primaryAction}`}>Post a job</Link>
-            ))}
-            <button
-              ref={menuButton}
-              type="button"
-              aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
-              aria-expanded={menuOpen}
-              aria-controls="mobile-navigation"
-              className="grid size-11 place-items-center rounded-md hover:bg-gray-800 md:hidden"
-              onClick={() => setMenuOpen(!menuOpen)}
-            >
-              {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
-            </button>
-          </div>
-        </div>
-        <div
-          id="mobile-navigation"
-          hidden={!menuOpen}
-          className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-gray-700 bg-gray-900 px-4 py-2 shadow-lg md:hidden"
-        >
+        <div className="ml-7 hidden items-center gap-1 md:flex">
           {links.map(({ href, label }) => (
-            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} className="flex min-h-11 items-center rounded px-3 text-gray-200 hover:bg-gray-800 aria-[current=page]:bg-gray-800 aria-[current=page]:text-white" onClick={() => setMenuOpen(false)}>
+            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} className="group relative flex min-h-11 items-center rounded-lg px-3 text-[0.9375rem] font-medium text-slate-300 transition-colors hover:text-white aria-[current=page]:text-white">
               {label}
+              <span aria-hidden="true" className="absolute inset-x-3 bottom-1.5 h-0.5 origin-left scale-x-0 rounded-full bg-accent-500 transition-transform duration-300 ease-out group-hover:scale-x-100 group-aria-[current=page]:scale-x-100" />
             </Link>
           ))}
-          <Link href="/contact" className="flex min-h-11 items-center rounded px-3 text-gray-200 hover:bg-gray-800" onClick={() => setMenuOpen(false)}>Contact</Link>
-          {!loading && (user ? (
-            <button type="button" onClick={() => { setMenuOpen(false); void signOut() }} className="flex min-h-11 w-full items-center rounded px-3 text-gray-200 hover:bg-gray-800">Log out</button>
+        </div>
+
+        <div className={cn('ml-auto flex items-center gap-2 transition-opacity duration-300', loading && 'pointer-events-none opacity-0')}>
+          {user ? (
+            <AccountMenu open={accountOpen} onOpenChange={setAccountOpen} initial={initial} email={user.email} items={items} onLogOut={() => void signOut()} />
           ) : (
-            <Link href="/employers" className={`flex ${primaryAction} my-2 w-full`} onClick={() => setMenuOpen(false)}>Post a job</Link>
-          ))}
+            <Link href="/auth/login" className="flex min-h-11 items-center rounded-lg px-3 text-[0.9375rem] font-medium transition-colors hover:bg-white/10">Log in</Link>
+          )}
+          {type !== 'job_seeker' && pathname !== '/employer' && (
+            <ButtonLink href={type === 'employer' ? '/employer?tab=jobs&new=1' : '/employers'} className="max-md:hidden">Post a job</ButtonLink>
+          )}
+        </div>
+
+        <button
+          ref={menuButton}
+          type="button"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-expanded={open}
+          aria-controls="mobile-navigation"
+          onClick={() => setOpen(!open)}
+          className={buttonClass({ variant: 'on-dark-outline', square: true, className: 'border-transparent! md:hidden' })}
+        >
+          <MenuIcon size={22} aria-hidden="true" className={cn('col-start-1 row-start-1 transition duration-200', open && 'scale-50 rotate-90 opacity-0')} />
+          <X size={22} aria-hidden="true" className={cn('absolute transition duration-200', !open && 'scale-50 -rotate-90 opacity-0')} />
+        </button>
+      </div>
+
+      <div
+        id="mobile-navigation"
+        inert={!open}
+        className={cn('absolute inset-x-0 top-full grid border-t border-night-line bg-night shadow-float transition-[grid-template-rows,visibility] duration-300 ease-out md:hidden', open ? 'visible grid-rows-[1fr]' : 'invisible grid-rows-[0fr] border-t-0')}
+      >
+        <div className="max-h-[calc(100dvh-4rem)] overflow-y-auto">
+          <div className="grid gap-0.5 px-2 py-3">
+            {[...links, { href: '/contact', label: 'Contact' }].map(({ href, label }) => (
+              <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} onClick={() => setOpen(false)} className="flex min-h-12 items-center rounded-lg px-3 text-lg font-medium text-slate-300 hover:bg-white/10 aria-[current=page]:bg-white/10 aria-[current=page]:text-white">{label}</Link>
+            ))}
+            {!loading && user && (
+              <div className="mt-2 grid gap-0.5 border-t border-night-line pt-3">
+                {items.map(({ href, label, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-12 items-center gap-3 rounded-lg px-3 text-slate-300 hover:bg-white/10"><Icon size={18} aria-hidden="true" />{label}</Link>)}
+                <button type="button" onClick={() => { setOpen(false); void signOut() }} className="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-slate-300 hover:bg-white/10"><LogOut size={18} aria-hidden="true" />Log out</button>
+              </div>
+            )}
+            {!loading && !user && (
+              <div className="mt-2 grid grid-cols-2 gap-2 px-1">
+                <ButtonLink href="/auth/login" variant="on-dark-outline" onClick={() => setOpen(false)}>Log in</ButtonLink>
+                <ButtonLink href="/employers" onClick={() => setOpen(false)}>Post a job</ButtonLink>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </nav>

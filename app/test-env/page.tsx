@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
+import { SectionHeader } from '@/components/dashboard/Shell'
+import { Badge, Panel } from '@/components/ui/Display'
 
 export const metadata: Metadata = {
-  title: 'Environment diagnostics',
+  title: 'Environment check',
   robots: { index: false, follow: false },
 }
 
@@ -13,24 +15,18 @@ const checks = [
 
 export default function TestEnv() {
   return (
-    <section className="bg-gray-50 px-4 py-10 sm:px-6 sm:py-16">
-      <div className="mx-auto max-w-2xl">
-        <h1 className="text-2xl sm:text-3xl">Environment diagnostics</h1>
-        <p className="mt-2 text-sm text-gray-600">Checks whether the public settings needed for sign-in and payments are set.</p>
-        <dl className="mt-6 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white px-4 sm:px-6">
+    <div className="mx-auto max-w-2xl px-4 pt-6 pb-16 sm:px-6 lg:pt-10">
+      <SectionHeader title="Environment check">Whether the public settings that sign-in and payments need are in place.</SectionHeader>
+      <Panel as="div" className="mt-6">
+        <dl className="divide-y divide-hair">
           {checks.map(([label, name, value]) => (
-            <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-4">
-              <dt className="min-w-0 font-medium text-gray-900">
-                {label}
-                <code className="mt-1 block text-xs font-normal text-gray-600 [overflow-wrap:anywhere]">{name}</code>
-              </dt>
-              <dd className={`rounded-full px-2.5 py-1 text-xs font-medium ${value ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
-                {value ? 'Configured' : 'Missing'}
-              </dd>
+            <div key={name} className="flex items-center justify-between gap-4 px-5 py-3.5">
+              <dt className="min-w-0 font-medium text-ink">{label}<code className="mt-0.5 block text-sm font-normal text-mute wrap-anywhere">{name}</code></dt>
+              <dd><Badge tone={value ? 'go' : 'stop'} dot>{value ? 'Set' : 'Missing'}</Badge></dd>
             </div>
           ))}
         </dl>
-      </div>
-    </section>
+      </Panel>
+    </div>
   )
 }

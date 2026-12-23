@@ -163,7 +163,7 @@ export async function POST(request) {
     }
     if (error) throw error
 
-    const employerNotified = await sendNotification(() => notifyEmployer(job, { ...applicant, applied_at: application.applied_at }))
+    const employerNotified = await sendNotification(() => notifyEmployer(job, { ...applicant, ...application }))
     if (job.is_free_job && job.employer_id) {
       await promptForFirstApplication(supabase, job).catch(error => console.error('Upgrade prompt failed:', error))
     }

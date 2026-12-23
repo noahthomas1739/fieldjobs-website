@@ -1,50 +1,21 @@
-import { MetadataRoute } from 'next'
+import type { MetadataRoute } from 'next'
+
+const pages: [path: string, changeFrequency: 'daily' | 'weekly' | 'monthly' | 'yearly', priority: number][] = [
+  ['', 'daily', 1],
+  ['/employers', 'weekly', 0.8],
+  ['/resources', 'monthly', 0.6],
+  ['/auth/login', 'monthly', 0.6],
+  ['/auth/signup', 'monthly', 0.6],
+  ['/contact', 'monthly', 0.5],
+  ['/privacy', 'yearly', 0.3],
+  ['/terms', 'yearly', 0.3],
+]
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://field-jobs.co'
-  
-  return [
-    {
-      url: baseUrl,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 1,
-    },
-    {
-      url: `${baseUrl}/employers`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/auth/login`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.6,
-    },
-    {
-      url: `${baseUrl}/auth/signup`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.6,
-    },
-    {
-      url: `${baseUrl}/privacy`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.3,
-    },
-    {
-      url: `${baseUrl}/terms`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.3,
-    },
-    {
-      url: `${baseUrl}/contact`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.5,
-    },
-  ]
+  return pages.map(([path, changeFrequency, priority]) => ({
+    url: `https://field-jobs.co${path}`,
+    lastModified: new Date(),
+    changeFrequency,
+    priority,
+  }))
 }

@@ -1,56 +1,63 @@
+'use client'
+
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { Logo } from '@/components/brand/Logo'
+
+const groups = [
+  { title: 'Job seekers', links: [['Browse jobs', '/'], ['Job alerts', '/?alerts=true'], ['Your profile', '/dashboard?tab=profile'], ['Career resources', '/resources']] },
+  { title: 'Employers', links: [['Post a job', '/employers'], ['Pricing', '/employers#plans'], ['Search résumés', '/employer?tab=resume-search'], ['Employer dashboard', '/employer']] },
+  { title: 'FieldJobs', links: [['Contact', '/contact'], ['Privacy policy', '/privacy'], ['Terms of service', '/terms']] },
+] as const
+
+const working = ['/employer', '/dashboard', '/admin', '/auth', '/resume-viewer']
 
 export default function Footer() {
-  return (
-    <footer className="bg-gray-900 text-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4">
-          {/* Company Info */}
-          <div className="col-span-2 space-y-4 lg:col-span-1">
-            <img 
-              src="/fieldjobs-logo.svg" 
-              alt="FieldJobs - Technical Careers" 
-              className="h-8 w-auto"
-            />
-            <p className="text-gray-300 text-sm">
-              Connecting skilled professionals with technical careers across energy, construction, AI data centers, and industrial sectors.
-            </p>
-          </div>
+  const pathname = usePathname()
 
-          {/* For Job Seekers */}
-          <div>
-            <h4 className="font-semibold mb-4 text-white">For Job Seekers</h4>
-            <ul className="space-y-2 text-sm text-gray-300">
-              <li><Link href="/" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Browse Jobs</Link></li>
-              <li><Link href="/dashboard?tab=profile" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Create Profile</Link></li>
-              <li><Link href="/?alerts=true" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Job Alerts</Link></li>
-              <li><Link href="/resources" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Career Resources</Link></li>
-            </ul>
-          </div>
-
-          {/* For Employers */}
-          <div>
-            <h4 className="font-semibold mb-4 text-white">For Employers</h4>
-            <ul className="space-y-2 text-sm text-gray-300">
-              <li><Link href="/employers" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Post Jobs</Link></li>
-              <li><Link href="/employer" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Employer Dashboard</Link></li>
-              <li><Link href="/employer?tab=resume-search" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Search Resumes</Link></li>
-              <li><Link href="/employers" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Pricing Plans</Link></li>
-            </ul>
-          </div>
-
-          {/* Legal & Support */}
-          <div>
-            <h4 className="font-semibold mb-4 text-white">Legal & Support</h4>
-            <ul className="space-y-2 text-sm text-gray-300">
-              <li><Link href="/privacy" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Privacy Policy</Link></li>
-              <li><Link href="/terms" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Terms of Service</Link></li>
-              <li><Link href="/contact" className="inline-flex min-h-9 items-center rounded hover:text-white hover:underline">Contact Us</Link></li>
-            </ul>
-          </div>
+  // Someone in the middle of something doesn't need a site map under it.
+  if (working.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
+    return (
+      <footer className="border-t border-line text-sm text-mute">
+        <div className="mx-auto flex max-w-[88rem] flex-wrap items-center justify-between gap-x-8 gap-y-1 px-4 py-3 sm:px-6 lg:px-8">
+          <p>© {new Date().getFullYear()} FieldJobs</p>
+          <nav aria-label="FieldJobs" className="-mx-2 flex flex-wrap">
+            {groups[2].links.map(([label, href]) => <Link key={href} href={href} className="inline-flex min-h-11 items-center rounded-lg px-2 transition-colors hover:text-brand-700">{label}</Link>)}
+          </nav>
         </div>
+      </footer>
+    )
+  }
 
-        <p className="mt-8 border-t border-gray-700 pt-6 text-sm text-gray-400">&copy; {new Date().getFullYear()} FieldJobs. All rights reserved.</p>
+  return (
+    <footer className="on-dark bg-night text-slate-300">
+      {/* Earth hatching: on a section drawing, this is what marks everything below the ground line. */}
+      <svg aria-hidden="true" className="h-3 w-full text-slate-600" preserveAspectRatio="none">
+        <defs>
+          <pattern id="earth" width="44" height="12" patternUnits="userSpaceOnUse">
+            <path d="M12,2 l-7,8 M19,2 l-7,8 M26,2 l-7,8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+          </pattern>
+        </defs>
+        <rect width="100%" height="12" fill="url(#earth)" />
+      </svg>
+      <div className="mx-auto max-w-[88rem] px-4 pt-10 pb-8 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
+          <div className="col-span-2 md:col-span-1">
+            <Link href="/" aria-label="FieldJobs home" className="inline-flex min-h-11 items-center rounded-lg"><Logo /></Link>
+            <p className="mt-3 max-w-xs text-[0.9375rem] leading-relaxed">Contract and permanent work for the people who build, run and repair things on site.</p>
+          </div>
+          {groups.map(({ title, links }) => (
+            <nav key={title} aria-label={title}>
+              <h2 className="text-[0.9375rem] font-semibold text-white">{title}</h2>
+              <ul className="mt-2">
+                {links.map(([label, href]) => (
+                  <li key={label}><Link href={href} className="inline-flex min-h-10 items-center rounded text-[0.9375rem] decoration-slate-500 underline-offset-4 transition-colors hover:text-white hover:underline pointer-coarse:min-h-11">{label}</Link></li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <p className="mt-10 border-t border-night-line pt-6 text-sm">© {new Date().getFullYear()} FieldJobs</p>
       </div>
     </footer>
   )

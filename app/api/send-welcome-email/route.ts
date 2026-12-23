@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sendEmail, emailTemplates } from '@/lib/email'
+import { render } from '@react-email/render'
+import { WelcomeEmail } from '@/emails/Welcome'
+import { sendEmail } from '@/lib/email'
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request: NextRequest) {
@@ -34,15 +36,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Send welcome email
-    const userName = profile.first_name && profile.last_name 
-      ? `${profile.first_name} ${profile.last_name}`
-      : profile.first_name || 'there'
-
-    const welcomeTemplate = emailTemplates.welcome(userName)
     const result = await sendEmail({
       to: profile.email,
-      subject: welcomeTemplate.subject,
-      html: welcomeTemplate.html,
+      subject: 'Welcome to FieldJobs',
+      html: await render(WelcomeEmail({ firstName: profile.first_name || '' })),
     })
 
     if (!result.success) {

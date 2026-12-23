@@ -1,5 +1,16 @@
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
+const DAYS = 30
+
+/** Empty daily totals, oldest first, so days with no activity still show as zero. */
+function lastDays(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    date: new Date(Date.now() - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10),
+    views: 0,
+    applications: 0,
+  }))
+}
+
 export async function GET(request) {
   try {
     const supabase = await createSupabaseRouteClient()
@@ -37,7 +48,13 @@ export async function GET(request) {
       totalViews: 0,
       totalApplications: 0,
       activeJobs: jobs?.length || 0,
-      jobDetails: []
+      jobDetails: [],
+      daily: lastDays(DAYS)
+    }
+    const days = new Map(analytics.daily.map((day) => [day.date, day]))
+    const count = (key, date) => {
+      const day = days.get(String(date || '').slice(0, 10))
+      if (day) day[key] += 1
     }
     
     for (const job of jobs || []) {
@@ -65,12 +82,14 @@ export async function GET(request) {
           jobViews = 0
         } else {
           jobViews = views?.length || 0
+          for (const view of views || []) count('views', view.viewed_at)
         }
       } catch (error) {
         jobViews = 0
       }
 
       const jobApplications = applications?.length || 0
+      for (const application of applications || []) count('applications', application.created_at)
 
       analytics.totalViews += jobViews
       analytics.totalApplications += jobApplications

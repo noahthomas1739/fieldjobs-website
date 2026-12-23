@@ -1,6 +1,8 @@
 import { createSupabaseAdminClient } from '@/lib/supabase-server'
 import { NextResponse } from 'next/server'
-import { stripe, toIsoFromUnixSeconds } from '@/lib/stripe-server'
+import { startMonthlyCredits } from '@/lib/credits'
+import { stripe } from '@/lib/stripe-server'
+import { subscriptionRecord } from '@/lib/subscriptions'
 
 export async function POST(request) {
   try {
@@ -330,14 +332,17 @@ async function handlePaymentFailed(invoice) {
   try {
     const supabase = createSupabaseAdminClient()
     
-    if (invoice.subscription) {
+    // Newer versions of Stripe's API keep this under the invoice's parent
+    const subscriptionId = invoice.subscription ?? invoice.parent?.subscription_details?.subscription
+
+    if (subscriptionId) {
       await supabase
         .from('subscriptions')
         .update({
           status: 'past_due',
           updated_at: new Date().toISOString()
         })
-        .eq('stripe_subscription_id', invoice.subscription)
+        .eq('stripe_subscription_id', subscriptionId)
     }
   } catch (error) {
     console.error('❌ Payment failure handling error:', error)
@@ -349,44 +354,10 @@ async function handlePaymentFailed(invoice) {
 async function syncSubscriptionToDatabase(subscription, userId) {
   const supabase = createSupabaseAdminClient()
   
-  const priceId = subscription.items.data[0]?.price?.id
-  const priceAmount = subscription.items.data[0]?.price?.unit_amount || 0
-
-  // Try to get plan type from Price ID first
-  let planType = getPlanTypeFromPriceId(priceId)
-  
-  // If Price ID didn't match or returned starter, try amount-based detection
-  if (!planType || (planType === 'starter' && priceAmount > 19900)) {
-    planType = getPlanTypeFromAmount(priceAmount)
-  }
-
-  const planLimits = {
-    starter: { active_jobs_limit: 3, credits: 0, price: 19900 },
-    growth: { active_jobs_limit: 6, credits: 5, price: 29900 },
-    professional: { active_jobs_limit: 15, credits: 25, price: 59900 },
-    enterprise: { active_jobs_limit: 20, credits: 25, price: 224600 },
-    unlimited: { active_jobs_limit: 999999, credits: 100, price: 355300 }
-  }
-  
-  const limits = planLimits[planType] || planLimits.starter
-  
   const subscriptionData = {
     user_id: userId,
-    plan_type: planType,
-    status: subscription.status === 'canceled' ? 'cancelled' : subscription.status,
-    stripe_subscription_id: subscription.id,
-    stripe_customer_id: subscription.customer,
-    active_jobs_limit: limits.active_jobs_limit,
-    credits: limits.credits,
-    price: limits.price,
-    current_period_start: toIsoFromUnixSeconds(subscription.current_period_start),
-    current_period_end: toIsoFromUnixSeconds(subscription.current_period_end),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  }
-  
-  if (subscription.status === 'canceled') {
-    subscriptionData.cancelled_at = toIsoFromUnixSeconds(subscription.canceled_at) || new Date().toISOString()
+    ...subscriptionRecord(subscription),
+    created_at: new Date().toISOString()
   }
 
   // Check if subscription already exists
@@ -419,43 +390,6 @@ async function syncSubscriptionToDatabase(subscription, userId) {
   
 }
 
-// Get plan type from price ID
-function getPlanTypeFromPriceId(priceId) {
-  const priceMapping = {
-    // Legacy plans
-    [process.env.NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID]: 'starter',
-    [process.env.NEXT_PUBLIC_STRIPE_GROWTH_PLAN_PRICE_ID]: 'growth',
-    [process.env.NEXT_PUBLIC_STRIPE_PROFESSIONAL_PRICE_ID]: 'professional',
-    // Enterprise - both monthly and yearly map to same plan
-    [process.env.NEXT_PUBLIC_STRIPE_ENTERPRISE_PRICE_ID]: 'enterprise',
-    [process.env.NEXT_PUBLIC_STRIPE_ENTERPRISE_MONTHLY_PRICE_ID]: 'enterprise',
-    // Unlimited - both monthly and yearly map to same plan
-    [process.env.NEXT_PUBLIC_STRIPE_UNLIMITED_PRICE_ID]: 'unlimited',
-    [process.env.NEXT_PUBLIC_STRIPE_UNLIMITED_MONTHLY_PRICE_ID]: 'unlimited'
-  }
-  
-  return priceMapping[priceId] || 'starter'
-}
-
-function getPlanTypeFromAmount(amount) {
-  // Map price amounts to plan types (for dynamic pricing)
-  // Includes both monthly and yearly amounts
-  const amountMapping = {
-    // Legacy plans
-    19900: 'starter',
-    29900: 'growth',
-    59900: 'professional',
-    // Enterprise - monthly ($208) and yearly ($2,246)
-    20800: 'enterprise',
-    224600: 'enterprise',
-    // Unlimited - monthly ($329) and yearly ($3,553)
-    32900: 'unlimited',
-    355300: 'unlimited'
-  }
-  
-  return amountMapping[amount] || 'starter'
-}
-
 // Handle subscription success
 async function handleSubscriptionSuccess(session) {
   try {
@@ -478,6 +412,8 @@ async function handleSubscriptionSuccess(session) {
     await cleanupOldSubscriptions(userId, subscription.id)
     
     await syncSubscriptionToDatabase(subscription, userId)
+
+    await startMonthlyCredits(createSupabaseAdminClient(), userId, subscriptionRecord(subscription).plan_type)
   } catch (error) {
     console.error('❌ === SUBSCRIPTION HANDLER FAILED ===')
     console.error('❌ Error:', error.message)
