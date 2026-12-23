@@ -1,6 +1,7 @@
 // app/api/resume-search/route.js
 import { NextResponse } from 'next/server'
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { contactDetails } from '@/lib/candidates'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
@@ -20,7 +21,8 @@ export async function GET(request) {
     const classification = searchParams.get('classification') || ''
 
     // Build the query - search profiles table for job seekers with resumes
-    let query = supabase
+    const admin = createSupabaseAdminClient()
+    let query = admin
       .from('profiles')
       .select('*')
       .eq('account_type', 'job_seeker')
@@ -52,10 +54,30 @@ export async function GET(request) {
       }, { status: 500 })
     }
 
+    const { data: unlocks, error: unlocksError } = await admin
+      .from('profile_unlocks')
+      .select('job_seeker_id')
+      .eq('employer_id', user.id)
+      .in('job_seeker_id', profiles.map((profile) => profile.id))
+    if (unlocksError) console.error('❌ Could not read unlocked profiles:', unlocksError)
+    const unlocked = new Set((unlocks || []).map((unlock) => unlock.job_seeker_id))
+
+    // Send what the results show. Contact details are added once a credit has been spent on them.
+    const results = profiles.map((profile) => ({
+      id: profile.id,
+      first_name: profile.first_name,
+      last_name: profile.last_name?.[0],
+      title: profile.title,
+      summary: profile.summary,
+      skills: [profile.skills].flat().filter(Boolean).join(', '),
+      unlocked: unlocked.has(profile.id),
+      ...(unlocked.has(profile.id) && contactDetails(profile))
+    }))
+
     return NextResponse.json({
       success: true,
-      profiles: profiles || [],
-      count: profiles?.length || 0
+      profiles: results,
+      count: results.length
     })
   } catch (error) {
     console.error('❌ Resume search server error:', error)

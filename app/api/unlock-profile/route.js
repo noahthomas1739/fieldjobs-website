@@ -1,6 +1,7 @@
 // app/api/unlock-profile/route.js
 import { NextResponse } from 'next/server'
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { contactDetails } from '@/lib/candidates'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
@@ -17,6 +18,23 @@ export async function POST(request) {
 
     const denied = await checkAccount(supabase, userId)
     if (denied) return denied
+
+    // Find the person first, so a credit is never spent on a profile that is gone
+    const admin = createSupabaseAdminClient()
+    const { data: candidate, error: candidateError } = await admin
+      .from('profiles')
+      .select('first_name, last_name, email, phone')
+      .eq('id', profileId)
+      .eq('account_type', 'job_seeker')
+      .maybeSingle()
+
+    if (candidateError) throw candidateError
+    if (!candidate) {
+      return NextResponse.json({ 
+        success: false, 
+        error: 'This profile is no longer available' 
+      }, { status: 404 })
+    }
 
     // Get user's credit balance
     let { data: creditBalance, error: creditError } = await supabase
@@ -135,8 +153,8 @@ export async function POST(request) {
       }, { status: 500 })
     }
 
-    // Log the unlock action (optional - for tracking)
-    const { error: logError } = await supabase
+    // Remember the unlock, so the details are included in later searches
+    const { error: logError } = await admin
       .from('profile_unlocks')
       .insert({
         employer_id: userId,
@@ -144,9 +162,9 @@ export async function POST(request) {
         unlocked_at: new Date().toISOString()
       })
 
-    // Don't fail if logging fails - it's not critical
+    // The credit is already spent, so still return what it paid for
     if (logError) {
-      console.warn('⚠️ Failed to log unlock action:', logError)
+      console.error('❌ Failed to record unlock:', logError)
     }
 
     const totalRemaining = newMonthlyCredits + newPurchasedCredits
@@ -154,6 +172,7 @@ export async function POST(request) {
     return NextResponse.json({
       success: true,
       creditsRemaining: totalRemaining,
+      contact: contactDetails(candidate),
       message: 'Profile unlocked successfully'
     })
   } catch (error) {
