@@ -1,6 +1,6 @@
 // app/api/unlock-profile/route.js
 import { NextResponse } from 'next/server'
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
   try {
@@ -18,8 +18,12 @@ export async function POST(request) {
     const denied = await checkAccount(supabase, userId)
     if (denied) return denied
 
+    // credit_balances is writable only by the service role; checkAccount above
+    // proved the caller owns userId.
+    const admin = createSupabaseAdminClient()
+
     // Get user's credit balance
-    let { data: creditBalance, error: creditError } = await supabase
+    let { data: creditBalance, error: creditError } = await admin
       .from('credit_balances')
       .select('monthly_credits, purchased_credits, last_monthly_refresh')
       .eq('user_id', userId)
@@ -41,7 +45,7 @@ export async function POST(request) {
         'enterprise': 100
       }[subscription?.plan_type] || 0
       
-      const { data: newBalance, error: createError } = await supabase
+      const { data: newBalance, error: createError } = await admin
         .from('credit_balances')
         .insert({
           user_id: userId,
@@ -83,7 +87,7 @@ export async function POST(request) {
       }[subscription?.plan_type] || 0
       
       // Refresh monthly credits
-      const { error: refreshError } = await supabase
+      const { error: refreshError } = await admin
         .from('credit_balances')
         .update({ 
           monthly_credits: monthlyCredits,
@@ -118,7 +122,7 @@ export async function POST(request) {
     }
 
     // Update credit balance
-    const { error: updateError } = await supabase
+    const { error: updateError } = await admin
       .from('credit_balances')
       .update({ 
         monthly_credits: newMonthlyCredits,
