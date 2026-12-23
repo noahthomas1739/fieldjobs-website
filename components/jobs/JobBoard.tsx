@@ -320,7 +320,8 @@ export function JobBoard({ initial }: { initial: InitialJobs }) {
         </div>
       </section>
 
-      <div ref={results} className="-scroll-mt-20">
+      {/* The toolbar can grow a second line as it docks. The list should move down with it, not be held in place underneath. */}
+      <div ref={results} className="-scroll-mt-20 [overflow-anchor:none]">
         <div ref={toolbar} className={cn('sticky top-0 z-30 border-b bg-paper transition-[border-color,box-shadow] duration-200', docked ? 'border-line shadow-[0_6px_16px_-12px_rgb(15_23_42/0.35)]' : 'border-transparent')}>
           <div className="mx-auto flex max-w-[88rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6 lg:flex-nowrap lg:px-8">
             <form role="search" aria-label="Search again" onSubmit={search} inert={!docked} className={cn('relative transition-[opacity,max-width,flex-basis] duration-300 ease-out max-lg:flex-1 lg:max-xl:hidden', docked ? 'max-w-full basis-0 opacity-100 xl:max-w-60 xl:min-w-10 xl:shrink-[99] xl:basis-60 xl:focus-within:min-w-60' : '-mr-3 max-w-0 basis-0 overflow-hidden opacity-0 max-lg:hidden')}>
