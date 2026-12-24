@@ -1,6 +1,7 @@
 // middleware.ts
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { prefersMarkdown } from '@/lib/agent-markdown'
 
 export function middleware(request: NextRequest) {
   const hostname = request.headers.get('host') || ''
@@ -14,8 +15,21 @@ export function middleware(request: NextRequest) {
     // 308 = Permanent Redirect (preserves HTTP method)
     return NextResponse.redirect(url, 308)
   }
-  
-  return NextResponse.next()
+
+  const path = request.nextUrl.pathname
+  const skipMarkdown = path.startsWith('/_next') || path === '/robots.txt' || path === '/sitemap.xml' || path === '/llms.txt' || /\.[a-z0-9]+$/i.test(path)
+  if (!skipMarkdown && prefersMarkdown(request.headers.get('accept'))) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/api/agent-markdown'
+    url.search = `?path=${encodeURIComponent(path || '/')}`
+    const markdown = NextResponse.rewrite(url)
+    markdown.headers.set('Vary', 'Accept')
+    return markdown
+  }
+
+  const response = NextResponse.next()
+  response.headers.append('Vary', 'Accept')
+  return response
 }
 
 export const config = {

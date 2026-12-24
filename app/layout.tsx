@@ -5,20 +5,25 @@ import { Navbar } from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import { ConfirmProvider } from '@/components/ui/Confirm'
 import { Toaster } from '@/components/ui/Toast'
+import { siteGraphJsonLd } from '@/lib/seo-schema'
+import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/lib/site'
 import { gothic } from './font'
 import './globals.css'
 
 const measurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
 
+const defaultTitle = 'FieldJobs — Traveling trades and technical field jobs'
+
 export const metadata: Metadata = {
   title: {
-    default: 'FieldJobs - Technical Careers in Energy, Construction & Industrial',
+    default: defaultTitle,
     template: '%s | FieldJobs'
   },
-  description: 'Find technical careers in energy, construction, nuclear, AI data centers, and industrial sectors. Connect skilled professionals with top employers in field-based technical roles.',
+  description: SITE_DESCRIPTION,
   keywords: [
     'technical jobs',
-    'field jobs', 
+    'field jobs',
+    'traveling trades jobs',
     'energy careers',
     'construction jobs',
     'nuclear jobs',
@@ -30,27 +35,29 @@ export const metadata: Metadata = {
     'engineering jobs',
     'field technician jobs'
   ],
-  authors: [{ name: 'FieldJobs' }],
-  creator: 'FieldJobs',
-  publisher: 'FieldJobs',
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
   formatDetection: {
     email: false,
     address: false,
     telephone: false,
   },
-  metadataBase: new URL('https://field-jobs.co'),
+  metadataBase: new URL(SITE_URL),
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://field-jobs.co',
-    title: 'FieldJobs - Technical Careers in Energy, Construction & Industrial',
-    description: 'Find technical careers in energy, construction, nuclear, AI data centers, and industrial sectors. Connect skilled professionals with top employers.',
-    siteName: 'FieldJobs',
+    url: SITE_URL,
+    title: defaultTitle,
+    description: SITE_DESCRIPTION,
+    siteName: SITE_NAME,
+    images: [{ url: OG_IMAGE, alt: SITE_NAME }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FieldJobs - Technical Careers in Energy, Construction & Industrial',
-    description: 'Find technical careers in energy, construction, nuclear, AI data centers, and industrial sectors.',
+    title: defaultTitle,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE],
     creator: '@fieldjobs',
   },
   robots: {
@@ -87,23 +94,9 @@ export default function RootLayout({
         <link rel="shortcut icon" href="/favicon.svg" />
         <meta name="msapplication-TileImage" content="/favicon.svg" />
         
-        {/* Structured Data */}
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "WebSite",
-              "name": "FieldJobs",
-              "url": "https://field-jobs.co",
-              "description": "Technical career platform for energy, construction, and industrial professionals",
-              "potentialAction": {
-                "@type": "SearchAction",
-                "target": "https://field-jobs.co/?q={search_term_string}",
-                "query-input": "required name=search_term_string"
-              }
-            })
-          }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteGraphJsonLd) }}
         />
       </head>
       <body className="flex min-h-dvh flex-col font-sans">

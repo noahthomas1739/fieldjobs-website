@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: 'Log in',
   description: 'Log in to FieldJobs to apply for field jobs, or to manage your posts and applicants.',
   alternates: { canonical: '/auth/login' },
+  robots: { index: false, follow: false },
 }
 
 export default function LoginPage() {
