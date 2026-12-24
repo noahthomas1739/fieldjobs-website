@@ -22,7 +22,9 @@ export function middleware(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = '/api/agent-markdown'
     url.search = `?path=${encodeURIComponent(path || '/')}`
-    const markdown = NextResponse.rewrite(url)
+    const headers = new Headers(request.headers)
+    headers.set('x-fieldjobs-md-path', path || '/')
+    const markdown = NextResponse.rewrite(url, { request: { headers } })
     markdown.headers.set('Vary', 'Accept')
     return markdown
   }
