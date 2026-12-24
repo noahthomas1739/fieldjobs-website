@@ -11,8 +11,9 @@ const { Resend } = require('resend');
 const { headerRow } = require('../lib/email-layout');
 const {
   EMPLOYERS_UTM,
-  emailTemplates,
   emailSchedule,
+  applyLeadPlaceholders,
+  getTemplate,
 } = require('./outreach-employer-templates');
 
 let supabaseClient;
@@ -77,12 +78,6 @@ async function completeRunLog(runId, status, payload = {}) {
 // ==========================================
 // EMAIL SENDING
 // ==========================================
-
-function applyLeadPlaceholders(text, lead) {
-  return text
-    .replace(/{company}/g, lead.company_name)
-    .replace(/{industry}/g, lead.industry || 'your');
-}
 
 function buildPlainTextBody(body, lead, employersHref = null) {
   let main = applyLeadPlaceholders(body, lead).trim();
@@ -246,9 +241,14 @@ function getAppBaseUrl() {
 }
 
 async function sendEmail(lead, emailNumber) {
-  const template = emailTemplates[emailNumber];
-  
+  const template = getTemplate(emailNumber, lead);
+  if (!template) {
+    console.error(`  ❌ No template ${emailNumber} for this lead`);
+    return { ok: false };
+  }
+
   const subject = applyLeadPlaceholders(template.subject, lead);
+  console.log(`  ✉️  Cadence ${template.cadenceId}, email ${emailNumber}`);
 
   const clickToken = crypto.randomUUID();
   const trackingUrl = `${getAppBaseUrl()}/api/email-click?t=${encodeURIComponent(clickToken)}`;

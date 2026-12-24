@@ -103,9 +103,12 @@ npm run automation:all
 - **Schedule**: Wednesdays at 8 AM EST
 
 ### Email Outreach (`email-outreach.js`)
-- Sends 5-email cadence to verified leads
+- Sends a 5-email cadence to verified leads (day 0, 3, 7, 14, 21)
+- Copy lives in `outreach-employer-templates.js`. Four cadences: `current` (original pitch), `josh_braun` (short questions), `pas` (problem–agitate–solve), `trigger_event` (new-hire / outage season)
+- `OUTREACH_CADENCE=rotate` (default) hashes each lead onto one cadence and keeps it. Pin with `current`, `josh_braun`, `pas`, or `trigger_event`
 - Respects daily limits (100/day default)
 - Random delays to avoid spam detection
+- Does not send unless you run the script. Does not change unsubscribe or bounce handling
 - **Schedule**: 3x daily (9am, 1pm, 5pm EST)
 
 ### Site Smoke Check (`site-smoke.js`)
