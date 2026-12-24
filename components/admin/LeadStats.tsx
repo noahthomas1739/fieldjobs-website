@@ -15,15 +15,14 @@ const LOG_IN = '/auth/login?returnTo=%2Fadmin%2Fleads'
 type Quota = { used: number; limit: number }
 type Run = { started_at: string; status: string; results?: { saved?: number; sent?: number }; error_message?: string | null }
 type Stats = {
-  config: { hunterOk: boolean; snovOk: boolean; apolloOk: boolean }
-  quota: { hunter: Quota; snov: Quota; apollo: Quota; remaining: number }
+  config: { hunterOk: boolean; snovOk: boolean }
+  quota: { hunter: Quota; snov: Quota; remaining: number }
   leads: { total: number; newThisWeek: number; byStatus: Record<string, number> }
   recentRuns: { leadGenerator: Run[]; emailOutreach: Run[] }
   generatedAt: string
 }
 
 const finders = [
-  { id: 'apollo', name: 'Apollo', ready: 'apolloOk', secrets: ['APOLLO_API_KEY'], keys: 'https://app.apollo.io/settings/integrations/api' },
   { id: 'snov', name: 'Snov', ready: 'snovOk', secrets: ['SNOV_CLIENT_ID', 'SNOV_CLIENT_SECRET'], keys: 'https://snov.io/api' },
   { id: 'hunter', name: 'Hunter', ready: 'hunterOk', secrets: ['HUNTER_API_KEY'], keys: null },
 ] as const

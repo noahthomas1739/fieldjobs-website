@@ -53,7 +53,7 @@ export async function POST(request) {
     const spent = balance.monthly_credits > 0
       ? { monthly_credits: balance.monthly_credits - 1 }
       : { purchased_credits: balance.purchased_credits - 1 }
-    const { error: updateError } = await supabase
+    const { error: updateError } = await admin
       .from('credit_balances')
       .update({ ...spent, updated_at: new Date().toISOString() })
       .eq('user_id', userId)
