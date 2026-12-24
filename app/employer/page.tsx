@@ -716,6 +716,7 @@ function EmployerDashboardContent() {
       
       if (data.success) {
         setSearchResults(data.profiles)
+        setUnlockedProfiles(new Set(data.profiles.filter((profile: any) => profile.unlocked).map((profile: any) => profile.id)))
       } else {
         alert('Error searching resumes: ' + data.error)
       }
@@ -748,6 +749,7 @@ function EmployerDashboardContent() {
       
       const data = await response.json()
       if (data.success) {
+        setSearchResults(prev => prev.map(profile => profile.id === profileId ? { ...profile, ...data.contact } : profile))
         setUnlockedProfiles(prev => new Set([...prev, profileId]))
         setUserCredits(prev => prev - 1)
         alert('Contact details unlocked. 1 credit used.')
