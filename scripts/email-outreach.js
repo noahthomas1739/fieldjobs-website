@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const config = require('./config');
 const { createClient } = require('@supabase/supabase-js');
 const { Resend } = require('resend');
+const { headerRow } = require('../lib/email-layout');
 const {
   EMPLOYERS_UTM,
   emailTemplates,
@@ -150,23 +151,7 @@ function buildHtmlEmail(body, lead, options = {}) {
     <tr>
       <td align="center" style="padding:32px 16px;">
         <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width:600px;background-color:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
-          <tr>
-            <td style="height:4px;line-height:4px;font-size:4px;background-color:#ea580c;">&nbsp;</td>
-          </tr>
-          <tr>
-            <td style="padding:28px 40px 20px 40px;border-bottom:1px solid #e2e8f0;">
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
-                <tr>
-                  <td style="vertical-align:middle;">
-                    <img src="${config.email.linkBase.replace(/\/$/, '')}/fieldjobs-logo.svg" alt="Field-Jobs" width="160" style="display:block;max-width:160px;height:auto;border:0;" />
-                    <p style="margin:12px 0 0 0;font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.04em;color:#ea580c;text-transform:uppercase;">
-                      Marketplace for traveling skilled trades
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
+          ${headerRow('Marketplace for traveling skilled trades')}
           <tr>
             <td style="padding:28px 40px 8px 40px;font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:16px;line-height:1.65;color:#334155;">
               ${content}

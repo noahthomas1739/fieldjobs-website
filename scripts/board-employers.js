@@ -5,7 +5,7 @@
 //
 // Collects company names only — never job titles, descriptions, pay,
 // or poster contact details. Contacts come from the same email finders
-// the lead generator uses (website scrape → Apollo → Snov → Hunter).
+// the lead generator uses (website scrape → Snov → Hunter).
 //
 // Run:
 //   node scripts/board-employers.js                 collect + enrich

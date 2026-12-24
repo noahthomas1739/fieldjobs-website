@@ -12,7 +12,10 @@ async function promptForFirstApplication(supabase, job) {
   if (error) throw error
   if (count !== 1) return
 
-  const { data: prompt, error: lookupError } = await supabase
+  // The prompt belongs to the employer, not the applicant whose session made
+  // this request, so only the service role can read or create it.
+  const admin = createSupabaseAdminClient()
+  const { data: prompt, error: lookupError } = await admin
     .from('upgrade_prompts')
     .select('id')
     .eq('job_id', job.id)
@@ -21,7 +24,7 @@ async function promptForFirstApplication(supabase, job) {
   if (lookupError) throw lookupError
   if (prompt) return
 
-  const { error: insertError } = await supabase.from('upgrade_prompts').insert({
+  const { error: insertError } = await admin.from('upgrade_prompts').insert({
     user_id: job.employer_id,
     job_id: job.id,
     prompt_type: 'first_application',

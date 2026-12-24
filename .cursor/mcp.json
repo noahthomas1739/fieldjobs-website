@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "supabase": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@supabase/mcp-server-supabase@0.23.0",
+        "--read-only",
+        "--project-ref=wqoiedztpfptxfsatzgy",
+        "--features=docs,database,debugging,development"
+      ],
+      "env": {
+        "SUPABASE_ACCESS_TOKEN": "${env:SUPABASE_ACCESS_TOKEN}"
+      }
+    },
+    "stripe": {
+      "url": "https://mcp.stripe.com",
+      "headers": {
+        "Authorization": "Bearer ${env:STRIPE_MCP_TOKEN}"
+      }
+    }
+  }
+}
