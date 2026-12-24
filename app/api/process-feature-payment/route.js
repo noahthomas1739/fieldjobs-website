@@ -1,4 +1,4 @@
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { billingStripe as stripe } from '@/lib/stripe-server'
 
 export async function POST(request) {
@@ -61,7 +61,7 @@ export async function POST(request) {
     }
 
     // Record the purchase in job_feature_purchases table
-    const { error: purchaseError } = await supabase
+    const { error: purchaseError } = await createSupabaseAdminClient()
       .from('job_feature_purchases')
       .insert({
         user_id: userId,

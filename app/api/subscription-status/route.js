@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
+import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { billingStripe as stripe, toIsoFromUnixSeconds } from '@/lib/stripe-server'
 
 export async function GET(request) {
@@ -188,9 +188,13 @@ export async function GET(request) {
 
 // Helper function to process subscription and credits
 async function processSubscriptionResponse(userId, subscription, supabase) {
+  // credit_balances is writable only by the service role. The caller was
+  // verified with checkAccount before this helper runs.
+  const admin = createSupabaseAdminClient()
+
   // Get user's credit balance
   let totalCredits = 0
-  const { data: creditBalance, error: creditError } = await supabase
+  const { data: creditBalance, error: creditError } = await admin
     .from('credit_balances')
     .select('monthly_credits, purchased_credits, last_monthly_refresh')
     .eq('user_id', userId)
@@ -215,7 +219,7 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
       }[subscription.plan_type] || 0
       
       // Update monthly credits
-      const { error: refreshError } = await supabase
+      const { error: refreshError } = await admin
         .from('credit_balances')
         .update({ 
           monthly_credits: monthlyCredits,
@@ -240,7 +244,7 @@ async function processSubscriptionResponse(userId, subscription, supabase) {
       'unlimited': 100
     }[subscription.plan_type] || 0
     
-    const { data: newBalance, error: createError } = await supabase
+    const { data: newBalance, error: createError } = await admin
       .from('credit_balances')
       .insert({
         user_id: userId,

@@ -6,6 +6,13 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env.local') });
 
+function envLimit(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 const config = {
   // Supabase (from your existing .env.local)
   supabase: {
@@ -13,27 +20,21 @@ const config = {
     serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, // Need service key for backend scripts
   },
 
-  // Email Finding Services (FREE TIERS)
-  // Total: ~125 verified emails/month across all three services
+  // Email Finding Services (FREE TIERS) — tried in order snov, hunter after website scraping.
+  // Limits are the free allowances checked December 2026; override per provider with
+  // SNOV_MONTHLY_LIMIT / HUNTER_MONTHLY_LIMIT if a plan changes (0 turns a provider off).
   emailServices: {
-    // Apollo.io - 50 free exports/month
-    // Get key at: https://app.apollo.io/settings/integrations/api (free plan)
-    apollo: {
-      apiKey: process.env.APOLLO_API_KEY,
-      monthlyLimit: 50,
-    },
-    // Snov.io - 50 free credits/month
-    // Get keys at: https://snov.io/api (free plan → API section)
+    // Snov.io Trial — 50 credits/month, renews every 30 days.
+    // Keys: Account settings > API (API User ID = client id, API Secret = client secret)
     snov: {
       clientId: process.env.SNOV_CLIENT_ID,
       clientSecret: process.env.SNOV_CLIENT_SECRET,
-      monthlyLimit: 50,
+      monthlyLimit: envLimit('SNOV_MONTHLY_LIMIT', 50),
     },
-    // Hunter.io - 25 free searches/month
-    // Get key at: https://hunter.io/api_keys
+    // Hunter.io Free — 50 credits/month (was 25). Key: https://hunter.io/api_keys
     hunter: {
       apiKey: process.env.HUNTER_API_KEY,
-      monthlyLimit: 25,
+      monthlyLimit: envLimit('HUNTER_MONTHLY_LIMIT', 50),
     },
   },
 
