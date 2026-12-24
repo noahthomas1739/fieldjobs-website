@@ -6,6 +6,7 @@ import { textLink } from '@/components/ui/Button'
 import { Questions } from '@/components/ui/Questions'
 import { EMPLOYER_EMAIL } from '@/lib/contact'
 import { FREE_POST_DAYS, POST_DAYS } from '@/lib/plans'
+import { faqJsonLd } from '@/lib/seo-schema'
 
 export const metadata: Metadata = {
   title: 'Post a Job or Choose Your Plan',
@@ -39,6 +40,7 @@ const questions = [
 export default function EmployersPage() {
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd(questions)) }} />
       <StartListing />
       <AfterPosting />
       <Pricing />
