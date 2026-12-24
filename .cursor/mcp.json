@@ -12,6 +12,12 @@
       "env": {
         "SUPABASE_ACCESS_TOKEN": "${env:SUPABASE_ACCESS_TOKEN}"
       }
+    },
+    "stripe": {
+      "url": "https://mcp.stripe.com",
+      "headers": {
+        "Authorization": "Bearer ${env:STRIPE_MCP_TOKEN}"
+      }
     }
   }
 }
