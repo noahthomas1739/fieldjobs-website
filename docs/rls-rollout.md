@@ -162,3 +162,11 @@ from an outage and fix forward. The app change is compatible with both states an
 - `handle_new_user()` defaults `account_type` to `jobseeker` while the app uses `job_seeker`.
 - Employer-facing seeker search should use a service-role route; no policy lets employers read `job_seeker_profiles` now.
 - `view-resume` reads the applicant's `resume_url` from `profiles` with the employer's session, which RLS hides; it needs a service-role read.
+
+## Migration 3: subscription_status_view (2026-12-24)
+
+`subscription_status_view` ran as its owner (no `security_invoker`), so it skipped RLS on `subscriptions`, and `anon`/`authenticated`
+held full grants on it: the public anon key could read every subscriber's plan, credits and Stripe IDs.
+`supabase/migrations/20261224000000_lock_subscription_status_view.sql` sets `security_invoker = on` and revokes all `anon`/`authenticated`
+grants, leaving it service-role only. No app code reads the view; signed-in users read their own row from `subscriptions`, which is unchanged.
+Rollback: `supabase/rollbacks/20261224000000_lock_subscription_status_view.down.sql`. Test: `supabase/tests/subscription_status_view.sql`.
