@@ -81,6 +81,14 @@ export async function GET(request) {
 
     if (upErr) {
       console.error('email-click: update failed', upErr.message)
+    } else if (row.lead_id) {
+      const { error: leadErr } = await supabaseAdmin
+        .from('leads')
+        .update({ clicked: true })
+        .eq('id', row.lead_id)
+      if (leadErr) {
+        console.error('email-click: lead update failed', leadErr.message)
+      }
     }
 
     const notifyTo = (

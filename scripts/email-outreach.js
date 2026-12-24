@@ -15,6 +15,7 @@ const {
   applyLeadPlaceholders,
   getTemplate,
 } = require('./outreach-employer-templates');
+const { isSuppressed, signLeadId, unsubscribeSecret } = require('../lib/outreach-suppression');
 
 let supabaseClient;
 let resendClient;
@@ -79,13 +80,20 @@ async function completeRunLog(runId, status, payload = {}) {
 // EMAIL SENDING
 // ==========================================
 
-function buildPlainTextBody(body, lead, employersHref = null) {
+function unsubscribeUrl(lead) {
+  const token = signLeadId(lead.id);
+  if (!token) return null;
+  return `${config.email.linkBase.replace(/\/$/, '')}/api/outreach-unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+function buildPlainTextBody(body, lead, employersHref = null, unsubHref = null) {
   let main = applyLeadPlaceholders(body, lead).trim();
   if (employersHref) {
     const escaped = EMPLOYERS_UTM.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     main = main.replace(new RegExp(escaped, 'g'), employersHref);
   }
-  return `${main}
+  const unsubLine = unsubHref ? `\n\nUnsubscribe: ${unsubHref}` : '';
+  return `${main}${unsubLine}
 
 —
 Noah Thomas
@@ -102,6 +110,10 @@ noah.thomas@field-jobs.co`;
 function buildHtmlEmail(body, lead, options = {}) {
   const employersHref = options.employersTrackingUrl || EMPLOYERS_UTM;
   const employersHrefXml = employersHref.replace(/&/g, '&amp;');
+  const unsubHref = options.unsubscribeUrl || '';
+  const unsubHtml = unsubHref
+    ? `<p style="margin:10px 0 0 0;"><a href="${unsubHref.replace(/&/g, '&amp;')}" style="color:#94a3b8;text-decoration:underline;">Unsubscribe</a></p>`
+    : '';
 
   let raw = applyLeadPlaceholders(body, lead);
   raw = raw.replace(
@@ -222,6 +234,7 @@ function buildHtmlEmail(body, lead, options = {}) {
                 <span style="color:#cbd5e1;">&nbsp;·&nbsp;</span>
                 <a href="${config.email.linkBase.replace(/\/$/, '')}/privacy" style="color:#94a3b8;text-decoration:underline;">Privacy</a>
               </p>
+              ${unsubHtml}
             </td>
           </tr>
         </table>
@@ -252,8 +265,14 @@ async function sendEmail(lead, emailNumber) {
 
   const clickToken = crypto.randomUUID();
   const trackingUrl = `${getAppBaseUrl()}/api/email-click?t=${encodeURIComponent(clickToken)}`;
+  const unsubHref = unsubscribeUrl(lead);
+  if (!unsubHref) {
+    console.error('  ❌ Unsubscribe signing secret is not set; refusing to send');
+    return { ok: false };
+  }
   const htmlBody = buildHtmlEmail(template.body, lead, {
     employersTrackingUrl: trackingUrl,
+    unsubscribeUrl: unsubHref,
   });
 
   try {
@@ -262,8 +281,12 @@ async function sendEmail(lead, emailNumber) {
       to: lead.contact_email,
       subject: subject,
       html: htmlBody,
-      text: buildPlainTextBody(template.body, lead, trackingUrl),
+      text: buildPlainTextBody(template.body, lead, trackingUrl, unsubHref),
       reply_to: config.email.replyTo,
+      headers: {
+        'List-Unsubscribe': `<${unsubHref}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
     });
     
     if (result.error) {
@@ -286,6 +309,22 @@ async function sendEmail(lead, emailNumber) {
 /**
  * Get leads ready for their next email (excludes sequence_complete)
  */
+async function clickedLeadIds() {
+  const { data, error } = await getSupabase()
+    .from('email_log')
+    .select('lead_id')
+    .eq('clicked', true);
+  if (error) {
+    console.error('Error fetching clicked leads:', error.message);
+    return new Set();
+  }
+  return new Set((data || []).map((row) => row.lead_id).filter(Boolean));
+}
+
+function dropSuppressed(leads, clickedIds) {
+  return (leads || []).filter((lead) => !isSuppressed(lead) && !clickedIds.has(lead.id));
+}
+
 async function getLeadsForOutreach() {
   const { data: leads, error } = await getSupabase()
     .from('leads')
@@ -300,7 +339,7 @@ async function getLeadsForOutreach() {
     return [];
   }
   
-  return leads || [];
+  return dropSuppressed(leads, await clickedLeadIds());
 }
 
 /**
@@ -334,7 +373,7 @@ async function getNewLeads() {
     return [];
   }
   
-  return leads || [];
+  return dropSuppressed(leads, await clickedLeadIds());
 }
 
 /**
@@ -401,6 +440,10 @@ async function runEmailOutreach() {
   console.log('='.repeat(50));
 
   try {
+    if (!unsubscribeSecret()) {
+      throw new Error('OUTREACH_UNSUBSCRIBE_SECRET or SUPABASE_SERVICE_ROLE_KEY is required to send outreach');
+    }
+
     // Check daily limit
     const sentToday = await getTodaysEmailCount();
     const remaining = config.email.dailyLimit - sentToday;
