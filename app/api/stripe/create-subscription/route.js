@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 import { ensureProfileRow } from '@/lib/profile'
 import { billingStripe as stripe } from '@/lib/stripe-server'
+import { adoptSubscription, currentSubscription } from '@/lib/subscriptions'
 
 export async function POST(request) {
   try {
@@ -49,29 +50,16 @@ export async function POST(request) {
       actualPriceId = priceIdMap[planType]?.[billingInterval] || null
     }
 
-    const { data: existingSubscriptions, error: subError } = await supabase
-      .from('subscriptions')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('status', 'active')
+    // An account with a plan changes it from Billing, even while a payment is overdue
+    const alreadyOn = (plan) => NextResponse.json({
+      error: 'You already have a plan',
+      currentPlan: plan.plan_type,
+      shouldUpgrade: true,
+      redirectToBilling: true
+    }, { status: 400 })
 
-    if (subError) {
-      console.error('❌ Supabase subscription check error:', subError)
-      return NextResponse.json({ error: 'Failed to check existing subscriptions', details: subError.message }, { status: 500 })
-    }
-
-    if (existingSubscriptions && existingSubscriptions.length > 0) {
-      const activeSub = existingSubscriptions[0]
-      
-      // If they have a subscription, redirect to billing portal for upgrade/downgrade
-      return NextResponse.json({ 
-        error: 'Active subscription found in Stripe',
-        currentPlan: activeSub.plan_type,
-        message: 'You have an active subscription. Please use upgrade/downgrade options.',
-        shouldUpgrade: true,
-        redirectToBilling: true
-      }, { status: 400 })
-    }
+    const existing = await currentSubscription(supabase, userId)
+    if (existing) return alreadyOn(existing)
 
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
@@ -105,63 +93,11 @@ export async function POST(request) {
       }
     }
 
-    // Check for active subscriptions in Stripe
+    // Stripe may know about a plan that we don't
     if (customerId) {
       try {
-        const stripeSubscriptions = await stripe.subscriptions.list({
-          customer: customerId,
-          status: 'active'
-        })
-
-        if (stripeSubscriptions.data.length > 0) {
-          const activeSubscription = stripeSubscriptions.data[0]
-          
-          // Sync this subscription to the database so it shows up on next load
-          try {
-            const planDetails = getPlanDetailsFromAmount(activeSubscription.items.data[0]?.price?.unit_amount || 0)
-            
-            // Check if subscription already exists
-            const { data: existingSub } = await supabase
-              .from('subscriptions')
-              .select('id')
-              .eq('user_id', userId)
-              .eq('stripe_subscription_id', activeSubscription.id)
-              .single()
-            
-            if (!existingSub) {
-              // Insert new subscription
-              const { error: insertError } = await supabase
-                .from('subscriptions')
-                .insert({
-                  user_id: userId,
-                  stripe_customer_id: customerId,
-                  stripe_subscription_id: activeSubscription.id,
-                  plan_type: planDetails.planType,
-                  status: 'active',
-                  price: planDetails.price,
-                  active_jobs_limit: planDetails.jobLimit,
-                  credits: planDetails.credits,
-                  current_period_start: new Date(activeSubscription.current_period_start * 1000).toISOString(),
-                  current_period_end: new Date(activeSubscription.current_period_end * 1000).toISOString(),
-                  created_at: new Date().toISOString(),
-                  updated_at: new Date().toISOString()
-                })
-              
-              if (insertError) {
-                console.error('⚠️ Failed to insert subscription:', insertError)
-              }
-            }
-          } catch (syncError) {
-            console.error('⚠️ Failed to sync subscription to database:', syncError)
-          }
-          
-          return NextResponse.json({ 
-            error: 'Active subscription found in Stripe',
-            message: 'You have an active subscription. Please use upgrade/downgrade options.',
-            shouldUpgrade: true,
-            redirectToBilling: true
-          }, { status: 400 })
-        }
+        const found = await adoptSubscription(supabase, userId, customerId)
+        if (found) return alreadyOn(found)
       } catch (error) {
         console.warn('⚠️ Could not check Stripe subscriptions:', error.message)
       }
@@ -289,22 +225,4 @@ export async function POST(request) {
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     }, { status: 500 })
   }
-}
-
-// Helper function to map Stripe price amounts to plan details
-function getPlanDetailsFromAmount(amount) {
-  const planMapping = {
-    // Legacy plans
-    19900: { planType: 'starter', price: 19900, jobLimit: 3, credits: 0 },
-    29900: { planType: 'growth', price: 29900, jobLimit: 6, credits: 5 },
-    59900: { planType: 'professional', price: 59900, jobLimit: 15, credits: 25 },
-    // Enterprise — monthly ($208) and annual ($2,246 charged as one payment)
-    20800: { planType: 'enterprise', price: 20800, jobLimit: 20, credits: 25 },
-    224600: { planType: 'enterprise', price: 224600, jobLimit: 20, credits: 25 },
-    // Unlimited — monthly ($329) and annual ($3,553 charged as one payment)
-    32900: { planType: 'unlimited', price: 32900, jobLimit: 999999, credits: 100 },
-    355300: { planType: 'unlimited', price: 355300, jobLimit: 999999, credits: 100 },
-  }
-  
-  return planMapping[amount] || { planType: 'starter', price: 19900, jobLimit: 3, credits: 0 }
 }

@@ -1,62 +1,77 @@
+import { ArrowRight } from 'lucide-react'
+import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Briefcase, Mail, Users } from 'lucide-react'
+import { Masthead } from '@/components/brand/Masthead'
+import { CompareOffers } from '@/components/resources/CompareOffers'
+import { textLink } from '@/components/ui/Button'
+import { Questions } from '@/components/ui/Questions'
 
-const resources = [
+export const metadata: Metadata = {
+  title: 'Resources',
+  description: 'Work out what a field job pays for a week with overtime and per diem, compare two offers, and see what happens after you apply on FieldJobs.',
+  alternates: { canonical: '/resources' },
+}
+
+const questions = [
   {
-    title: 'Create Account',
-    description: 'Join our community of technical professionals',
-    action: 'Register Now',
-    href: '/auth/signup',
-    icon: Users,
+    question: 'What happens after I apply?',
+    answer: 'The employer gets an email, and your details and résumé show up on their dashboard. When they shortlist you or plan an interview, you’ll see it on yours. If they go with someone else, we email you so you’re not left waiting.',
   },
   {
-    title: 'For Employers',
-    description: 'Explore our hiring solutions and pricing',
-    action: 'View Employer Plans',
-    href: '/employers',
-    icon: Briefcase,
+    question: 'Who can see my phone number and email?',
+    answer: 'The employers you apply to. Others can come across your trade, level and location when they search résumés, but your surname, phone and email stay hidden until one of them uses a credit to get in touch.',
   },
   {
-    title: 'Job Alerts',
-    description: 'Get notified about new opportunities',
-    action: 'Set Up Alerts',
-    href: '/?alerts=true',
-    icon: Mail,
+    question: 'Does it cost anything to find work here?',
+    answer: 'No. Searching, applying, saving jobs and setting alerts are free. Employers pay to post.',
   },
+  {
+    question: 'Why do some listings come from other sites?',
+    answer: 'We also list openings from places like USAJOBS, and say so on the listing. When it gives a contact, we send them your details. When it doesn’t, follow the link to the original and apply there.',
+  },
+  {
+    question: 'How do I get found without applying?',
+    answer: 'Add a résumé and your trade to your profile. Employers search by trade, level, skills and location, and can call or email you directly.',
+  },
+]
+
+const next = [
+  { href: '/?alerts=true', title: 'Get new jobs by email', detail: 'Say what to watch for, once.' },
+  { href: '/dashboard?tab=profile', title: 'Fill in your profile', detail: 'Employers search it, and you apply faster.' },
+  { href: '/employers', title: 'Hiring?', detail: 'Your first post is free for 90 days.' },
 ]
 
 export default function ResourcesPage() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="mb-6 text-center text-3xl font-bold sm:mb-8">Resources &amp; Links</h1>
+    <>
+      <Masthead title="Before you take the job" industry="construction">Work out what an offer really pays, and see what happens once you apply.</Masthead>
+      <div className="mx-auto max-w-[88rem] px-4 sm:px-6 lg:px-8">
+        <CompareOffers className="pt-10 sm:pt-16" />
 
-      <div className="grid gap-4 md:grid-cols-3 lg:gap-6">
-        {resources.map(({ title, description, action, href, icon: Icon }) => (
-          <div key={href} className="flex flex-col rounded-lg border border-border bg-white p-4 text-center shadow-sm lg:p-6">
-            <h2 className="mb-2 flex items-center justify-center gap-2 text-xl font-bold text-brand-700">
-              <Icon aria-hidden="true" size={20} className="shrink-0" />
-              {title}
-            </h2>
-            <p className="mb-4 flex-1">{description}</p>
-            <Link
-              href={href}
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-            >
-              {action}
-            </Link>
+        <section aria-labelledby="questions-title" className="grid gap-x-16 gap-y-5 pt-16 sm:pt-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div>
+            <h2 id="questions-title" className="type-title scroll-mt-6 text-[clamp(1.75rem,3.2vw,2.5rem)]">How applying works</h2>
+            <p className="mt-2">Something else? <Link href="/contact" className={textLink}>Ask us</Link></p>
           </div>
-        ))}
-      </div>
+          <Questions items={questions} />
+        </section>
 
-      <div className="mt-6 rounded-lg bg-gray-50 px-4 py-3 sm:px-6">
-        <h2 className="text-lg font-bold">Questions?</h2>
-        <Link
-          href="/contact"
-          className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800"
-        >
-          Contact Us
-        </Link>
+        <nav aria-label="Next steps" className="py-16 sm:py-24">
+          <ul className="grid gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-3">
+            {next.map(({ href, title, detail }) => (
+              <li key={href} className="grid bg-white">
+                <Link href={href} className="group flex items-start justify-between gap-4 px-5 py-5 transition-colors sm:px-6 hover:bg-brand-50/50 focus-visible:-outline-offset-2">
+                  <span>
+                    <span className="type-heading block text-lg text-ink transition-colors group-hover:text-brand-800">{title}</span>
+                    <span className="mt-0.5 block leading-relaxed text-mute">{detail}</span>
+                  </span>
+                  <ArrowRight size={20} aria-hidden="true" className="mt-1 shrink-0 text-control transition duration-200 group-hover:translate-x-0.5 group-hover:text-brand-700" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </div>
-    </div>
+    </>
   )
 }

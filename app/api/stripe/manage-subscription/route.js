@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { billingStripe as stripe, toIsoFromUnixSeconds } from '@/lib/stripe-server'
+import { getBillingHistory } from '@/lib/billing-history'
+import { billingStripe as stripe } from '@/lib/stripe-server'
+import { planRecords, postsInUse, subscriptionRecord } from '@/lib/subscriptions'
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
@@ -23,7 +25,7 @@ export async function POST(request) {
 
     // Handle billing history action separately (doesn't need subscription validation)
     if (action === 'get_billing_history') {
-      return await getBillingHistory(supabase, userId)
+      return NextResponse.json({ success: true, ...await getBillingHistory(supabase, userId) })
     }
 
     // ROBUST: Get and validate user's subscription
@@ -130,40 +132,19 @@ async function getValidUserSubscription(supabase, userId) {
 }
 
 /**
- * ROBUST: Sync database status with Stripe reality
+ * Bring our record's status and dates in line with Stripe's
  */
 async function syncSubscriptionStatus(supabase, dbSubscription, stripeSubscription) {
-  const dbStatus = dbSubscription.status
-  const stripeStatus = stripeSubscription.status
-  
-  if (dbStatus !== stripeStatus) {
-    const updateData = {
-      status: stripeStatus === 'canceled' ? 'cancelled' : stripeStatus,
-      current_period_start: toIsoFromUnixSeconds(stripeSubscription.current_period_start),
-      current_period_end: toIsoFromUnixSeconds(stripeSubscription.current_period_end),
-      updated_at: new Date().toISOString()
-    }
-    
-    // FIXED: Handle canceled_at timestamp properly
-    if (stripeStatus === 'canceled') {
-      if (stripeSubscription.canceled_at) {
-        // Only set if Stripe has a valid canceled_at timestamp
-        updateData.cancelled_at = toIsoFromUnixSeconds(stripeSubscription.canceled_at) || new Date().toISOString()
-      } else if (!dbSubscription.cancelled_at) {
-        // Set current time if no canceled_at exists anywhere
-        updateData.cancelled_at = new Date().toISOString()
-      }
-      // If dbSubscription already has cancelled_at, leave it unchanged
-    }
-    
-    const { error } = await supabase
-      .from('subscriptions')
-      .update(updateData)
-      .eq('id', dbSubscription.id)
-    
-    if (error) {
-      console.error('⚠️ Failed to sync status:', error)
-    }
+  const { status, current_period_start, current_period_end, cancelled_at, updated_at } = subscriptionRecord(stripeSubscription)
+  if (dbSubscription.status === status) return
+
+  const { error } = await supabase
+    .from('subscriptions')
+    .update({ status, current_period_start, current_period_end, cancelled_at, updated_at })
+    .eq('id', dbSubscription.id)
+
+  if (error) {
+    console.error('⚠️ Failed to sync status:', error)
   }
 }
 
@@ -203,7 +184,7 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
     }
 
     // Validate new price ID
-    if (!newPriceId || !newPlanType) {
+    if (!newPriceId || !planRecords[newPlanType]) {
       throw new Error('Missing price ID or plan type')
     }
 
@@ -215,25 +196,19 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
           price: newPriceId,
         }],
         proration_behavior: 'create_prorations',
-        billing_cycle_anchor: 'unchanged'
+        billing_cycle_anchor: 'unchanged',
+        // Moving up means staying, even for someone who had canceled
+        cancel_at_period_end: false
       }
     )
 
-    // Get plan details and update database
-    const planDetails = getPlanDetails(newPlanType)
-    
     const { error: updateError } = await supabase
       .from('subscriptions')
       .update({
-        plan_type: planDetails.planType,
-        price: planDetails.price,
-        active_jobs_limit: planDetails.jobLimit,
-        credits: planDetails.credits,
-        current_period_start: toIsoFromUnixSeconds(updatedSubscription.current_period_start),
-        current_period_end: toIsoFromUnixSeconds(updatedSubscription.current_period_end),
-        status: 'active',
-        cancelled_at: null,
-        updated_at: new Date().toISOString()
+        ...subscriptionRecord(updatedSubscription),
+        plan_type: newPlanType,
+        ...planRecords[newPlanType],
+        cancelled_at: null
       })
       .eq('id', validSubscription.id)
 
@@ -247,8 +222,8 @@ async function upgradeSubscriptionImmediate(supabase, validSubscription, newPric
 
     return NextResponse.json({
       success: true,
-      message: `Successfully upgraded to ${planDetails.planType} plan!`,
-      newPlan: planDetails
+      message: `Successfully upgraded to ${newPlanType} plan!`,
+      newPlan: newPlanType
     })
   } catch (error) {
     console.error('❌ Upgrade error:', error)
@@ -298,43 +273,35 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
       }, { status: 400 })
     }
 
-    // Get plan details
-    const planDetails = getPlanDetails(newPlanType)
-    
-    // Check if user has more active jobs than new plan allows
-    const { data: activeJobs, error: jobsError } = await supabase
-      .from('jobs')
-      .select('id, title')
-      .eq('employer_id', validSubscription.user_id)
-      .eq('active', true)
-      .neq('status', 'deleted')
-    
-    if (!jobsError && activeJobs) {
-      const activeJobCount = activeJobs.length
-      const newJobLimit = planDetails.jobLimit
-
-      if (activeJobCount > newJobLimit) {
-        const excessJobs = activeJobCount - newJobLimit
-        return NextResponse.json({
-          success: false,
-          error: 'Too many active jobs',
-          message: `You currently have ${activeJobCount} active job${activeJobCount > 1 ? 's' : ''}, but the ${planDetails.planType} plan only allows ${newJobLimit}. Please deactivate ${excessJobs} job${excessJobs > 1 ? 's' : ''} before downgrading.`,
-          activeJobCount,
-          newJobLimit,
-          excessJobs,
-          requiresAction: true
-        }, { status: 400 })
-      }
+    if (!newPriceId || !planRecords[newPlanType]) {
+      throw new Error('Missing price ID or plan type')
     }
-    
+
+    // Check if user has more active jobs than new plan allows
+    const activeJobCount = await postsInUse(supabase, validSubscription.user_id)
+    const newJobLimit = planRecords[newPlanType].active_jobs_limit
+
+    if (activeJobCount > newJobLimit) {
+      const excessJobs = activeJobCount - newJobLimit
+      return NextResponse.json({
+        success: false,
+        error: 'Too many active jobs',
+        message: `You currently have ${activeJobCount} active job${activeJobCount > 1 ? 's' : ''}, but the ${newPlanType} plan only allows ${newJobLimit}. Please deactivate ${excessJobs} job${excessJobs > 1 ? 's' : ''} before downgrading.`,
+        activeJobCount,
+        newJobLimit,
+        excessJobs,
+        requiresAction: true
+      }, { status: 400 })
+    }
+
     // Get period end from subscription
-    const periodEnd = stripeSubscription.current_period_end || stripeSubscription.items?.data?.[0]?.current_period_end
+    const effectiveDate = subscriptionRecord(stripeSubscription).current_period_end
     
-    if (!periodEnd) {
+    if (!effectiveDate) {
       throw new Error('Unable to determine billing period end date from Stripe.')
     }
 
-    const effectiveDate = toIsoFromUnixSeconds(periodEnd)
+    const periodEnd = Date.parse(effectiveDate) / 1000
 
     // Create a Stripe Subscription Schedule from the existing subscription
     // This is the proper way to schedule future subscription changes
@@ -383,7 +350,7 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
         subscription_id: validSubscription.id,
         stripe_schedule_id: updatedSchedule.id,
         current_plan: validSubscription.plan_type,
-        new_plan: planDetails.planType,
+        new_plan: newPlanType,
         effective_date: effectiveDate,
         status: 'scheduled'
       })
@@ -401,10 +368,10 @@ async function downgradeSubscriptionEndCycle(supabase, validSubscription, newPri
 
     return NextResponse.json({
       success: true,
-      message: `Downgrade to ${planDetails.planType} plan scheduled! Your current benefits continue until ${formattedDate}. Stripe will automatically switch your plan on that date.`,
+      message: `Downgrade to ${newPlanType} plan scheduled! Your current benefits continue until ${formattedDate}. Stripe will automatically switch your plan on that date.`,
       effectiveDate: effectiveDate,
       stripeScheduleId: updatedSchedule.id,
-      newPlan: planDetails
+      newPlan: newPlanType
     })
   } catch (error) {
     console.error('❌ Downgrade error:', error)
@@ -456,20 +423,8 @@ async function cancelScheduledChange(supabase, validSubscription) {
       })
     }
     
-    // Cancel the Stripe schedule
-    
-    // Release the schedule - this removes the scheduled change but keeps the current subscription
-    await stripe.subscriptionSchedules.release(stripeSubscription.schedule)
+    await releaseSchedule(supabase, stripeSubscription.schedule)
 
-    // Update our database
-    await supabase
-      .from('subscription_schedule_changes')
-      .update({
-        status: 'cancelled',
-        cancelled_at: new Date().toISOString()
-      })
-      .eq('stripe_schedule_id', stripeSubscription.schedule)
-    
     return NextResponse.json({
       success: true,
       message: 'Scheduled plan change has been cancelled. Your current plan will continue.'
@@ -485,22 +440,39 @@ async function cancelScheduledChange(supabase, validSubscription) {
 }
 
 /**
+ * Drop a scheduled plan change and carry on with the current plan
+ */
+async function releaseSchedule(supabase, scheduleId) {
+  await stripe.subscriptionSchedules.release(scheduleId)
+  await supabase
+    .from('subscription_schedule_changes')
+    .update({
+      status: 'cancelled',
+      cancelled_at: new Date().toISOString()
+    })
+    .eq('stripe_schedule_id', scheduleId)
+}
+
+/**
  * ROBUST: Cancel subscription
  */
 async function cancelSubscription(supabase, validSubscription) {
   try {
     const stripeSubscription = validSubscription.stripeData
-    
+
+    // Stripe won't cancel a plan that has a change scheduled, so drop the change first
+    if (stripeSubscription.schedule) await releaseSchedule(supabase, stripeSubscription.schedule)
+
     const canceledSubscription = await stripe.subscriptions.update(
       stripeSubscription.id,
       { cancel_at_period_end: true }
     )
 
-    // Update database
+    // The plan is paid for until the period ends, so it stays active until then.
+    // Stripe's subscription.deleted webhook closes it on that date.
     const { error: updateError } = await supabase
       .from('subscriptions')
       .update({
-        status: 'cancelled',
         cancelled_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       })
@@ -513,7 +485,7 @@ async function cancelSubscription(supabase, validSubscription) {
     return NextResponse.json({
       success: true,
       message: 'Subscription will cancel at the end of your billing period',
-      cancelAt: toIsoFromUnixSeconds(canceledSubscription.current_period_end)
+      cancelAt: subscriptionRecord(canceledSubscription).current_period_end
     })
   } catch (error) {
     console.error('❌ Cancel error:', error)
@@ -642,208 +614,4 @@ async function getBillingPortal(supabase, userId) {
       details: error.message
     }, { status: 500 })
   }
-}
-
-/**
- * Get comprehensive billing history from both Stripe and database
- */
-async function getBillingHistory(supabase, userId) {
-  try {
-    const { data: subscription, error } = await supabase
-      .from('subscriptions')
-      .select('stripe_customer_id')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single()
-    
-    let billingHistory = []
-    
-    // 1. Get Stripe invoices (subscription payments)
-    if (!error && subscription?.stripe_customer_id) {
-      try {
-        const invoices = await stripe.invoices.list({
-          customer: subscription.stripe_customer_id,
-          limit: 100,
-        })
-        
-        const stripeHistory = invoices.data.map(invoice => ({
-          id: invoice.id,
-          date: new Date(invoice.created * 1000).toISOString(),
-          amount: invoice.amount_paid, // Keep in cents for consistent formatting
-          status: invoice.status,
-          type: 'subscription',
-          invoice_pdf: invoice.invoice_pdf,
-          hosted_invoice_url: invoice.hosted_invoice_url,
-          description: invoice.lines.data[0]?.description || 'Subscription payment'
-        }))
-        
-        billingHistory = [...billingHistory, ...stripeHistory]
-      } catch (stripeError) {
-        console.error('⚠️ Error fetching Stripe invoices:', stripeError)
-      }
-    }
-    
-    // 2. Get one-time payments from database
-    try {
-      const { data: oneTimePayments, error: paymentsError } = await supabase
-        .from('stripe_payments')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('status', 'completed')
-        .eq('payment_type', 'single_job')
-        .order('created_at', { ascending: false })
-      
-      if (!paymentsError && oneTimePayments) {
-        // Fetch invoice URLs from Stripe checkout sessions
-        const dbHistoryPromises = oneTimePayments.map(async (payment) => {
-          let hosted_invoice_url = null
-          
-          // Try to get invoice URL from Stripe checkout session
-          if (payment.stripe_session_id) {
-            try {
-              const session = await stripe.checkout.sessions.retrieve(payment.stripe_session_id)
-              
-              // If session has an invoice, get the invoice URL
-              if (session.invoice) {
-                const invoice = await stripe.invoices.retrieve(session.invoice)
-                hosted_invoice_url = invoice.hosted_invoice_url
-              }
-            } catch (sessionError) {
-              console.error(`⚠️ Error fetching invoice for session ${payment.stripe_session_id}:`, sessionError.message)
-            }
-          }
-          
-          return {
-            id: payment.stripe_session_id || payment.id,
-            date: payment.created_at,
-            amount: payment.amount_paid * 100, // Convert dollars to cents for consistent formatting
-            status: 'paid',
-            type: payment.payment_type,
-            description: getPaymentDescription(payment),
-            stripe_session_id: payment.stripe_session_id,
-            hosted_invoice_url
-          }
-        })
-        
-        const dbHistory = await Promise.all(dbHistoryPromises)
-        
-        billingHistory = [...billingHistory, ...dbHistory]
-      }
-    } catch (dbError) {
-      console.error('⚠️ Error fetching one-time payments:', dbError)
-    }
-    
-    // 3. Get job feature purchases from database
-    try {
-      const { data: featurePurchases, error: featuresError } = await supabase
-        .from('job_feature_purchases')
-        .select('*')
-        .eq('user_id', userId)
-        .order('purchased_at', { ascending: false })
-      
-      if (!featuresError && featurePurchases) {
-        // Fetch invoice URLs from Stripe checkout sessions
-        const featureHistoryPromises = featurePurchases.map(async (purchase) => {
-          let hosted_invoice_url = null
-          
-          // Try to get invoice URL from Stripe checkout session
-          if (purchase.stripe_session_id) {
-            try {
-              const session = await stripe.checkout.sessions.retrieve(purchase.stripe_session_id)
-              
-              // If session has an invoice, get the invoice URL
-              if (session.invoice) {
-                const invoice = await stripe.invoices.retrieve(session.invoice)
-                hosted_invoice_url = invoice.hosted_invoice_url
-              }
-            } catch (sessionError) {
-              console.error(`⚠️ Error fetching invoice for session ${purchase.stripe_session_id}:`, sessionError.message)
-            }
-          }
-          
-          return {
-            id: purchase.stripe_session_id || purchase.id,
-            date: purchase.purchased_at,
-            amount: purchase.amount_paid * 100, // Convert dollars to cents for consistent formatting
-            status: 'paid',
-            type: 'feature',
-            description: getFeatureDescription(purchase),
-            stripe_session_id: purchase.stripe_session_id,
-            hosted_invoice_url
-          }
-        })
-        
-        const featureHistory = await Promise.all(featureHistoryPromises)
-        
-        billingHistory = [...billingHistory, ...featureHistory]
-      }
-    } catch (featureError) {
-      console.error('⚠️ Error fetching feature purchases:', featureError)
-    }
-    
-    // 4. Sort all billing history by date (newest first)
-    billingHistory.sort((a, b) => new Date(b.date) - new Date(a.date))
-
-    return NextResponse.json({
-      success: true,
-      billingHistory
-    })
-  } catch (error) {
-    console.error('❌ Billing history error:', error)
-    return NextResponse.json({ 
-      success: false,
-      error: 'Failed to fetch billing history',
-      details: error.message
-    }, { status: 500 })
-  }
-}
-
-/**
- * Get human-readable description for one-time payments
- */
-function getPaymentDescription(payment) {
-  switch (payment.payment_type) {
-    case 'single_job':
-      return `Single Job Posting - ${payment.job_title || 'Job Posting'}`
-    case 'resume_credits_10':
-      return 'Resume Credits - 10 Pack'
-    case 'resume_credits_25':
-      return 'Resume Credits - 25 Pack'
-    case 'resume_credits_50':
-      return 'Resume Credits - 50 Pack'
-    default:
-      return payment.payment_type || 'One-time Payment'
-  }
-}
-
-/**
- * Get human-readable description for feature purchases
- */
-function getFeatureDescription(purchase) {
-  switch (purchase.feature_type) {
-    case 'featured_listing':
-    case 'featured':
-      return 'Featured Job Listing'
-    case 'urgent_badge':
-    case 'urgent':
-      return 'Urgent Job Badge'
-    default:
-      return purchase.feature_type || 'Job Feature'
-  }
-}
-
-/**
- * UTILITY: Get plan details by plan type
- */
-function getPlanDetails(planType) {
-  const plans = {
-    starter: { planType: 'starter', price: 19900, jobLimit: 3, credits: 0 },
-    growth: { planType: 'growth', price: 29900, jobLimit: 6, credits: 5 },
-    professional: { planType: 'professional', price: 59900, jobLimit: 15, credits: 25 },
-    enterprise: { planType: 'enterprise', price: 225000, jobLimit: 20, credits: 25 },
-    unlimited: { planType: 'unlimited', price: 355050, jobLimit: 999999, credits: 100 }
-  }
-  
-  return plans[planType] || plans['starter']
 }

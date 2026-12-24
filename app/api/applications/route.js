@@ -1,4 +1,5 @@
 import { notifyEmployer, notifyRecruiter, notifyRejection } from '@/lib/application-emails'
+import { isPast, postEnd } from '@/lib/post-end'
 import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 const statuses = new Set(['submitted', 'shortlisted', 'interviewed', 'rejected'])
@@ -54,7 +55,8 @@ export async function GET(request) {
   const denied = await checkAccount(supabase, userId || employerId)
   if (denied) return denied
 
-  const { data, error } = await supabase
+  // Employers keep the applicants of a post that has ended, which visitors can't read.
+  const { data, error } = await (employerId && !userId ? createSupabaseAdminClient() : supabase)
     .from('applications')
     .select('*, jobs!inner(id, title, company, employer_id, status)')
     .eq(userId ? 'applicant_id' : 'jobs.employer_id', userId || employerId)
@@ -132,12 +134,12 @@ export async function POST(request) {
 
     const { data: job, error: jobError } = await supabase
       .from('jobs')
-      .select('id, title, company, employer_id, is_free_job')
+      .select('id, title, company, employer_id, status, is_free_job, created_at, expiry_date, free_job_expires_at')
       .eq('id', jobId)
       .eq('active', true)
       .maybeSingle()
     if (jobError) throw jobError
-    if (!job) return Response.json({ error: 'Job not found' }, { status: 404 })
+    if (!job || job.status !== 'active' || isPast(postEnd(job))) return Response.json({ error: 'This job is closed to new applicants' }, { status: 404 })
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
@@ -166,7 +168,7 @@ export async function POST(request) {
     }
     if (error) throw error
 
-    const employerNotified = await sendNotification(() => notifyEmployer(job, { ...applicant, applied_at: application.applied_at }))
+    const employerNotified = await sendNotification(() => notifyEmployer(job, { ...applicant, ...application }))
     if (job.is_free_job && job.employer_id) {
       await promptForFirstApplication(supabase, job).catch(error => console.error('Upgrade prompt failed:', error))
     }

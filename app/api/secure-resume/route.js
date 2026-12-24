@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
+import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 export async function GET(request) {
   try {
@@ -21,9 +21,10 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
-    const query = supabase
+    // Also for posts that have ended, which visitors can't read.
+    const query = createSupabaseAdminClient()
       .from('applications')
-      .select('resume_url, jobs!inner(employer_id)')
+      .select('resume_url, first_name, last_name, jobs!inner(employer_id)')
       .eq('jobs.employer_id', user.id)
     if (applicationId) query.eq('id', applicationId)
     else query.eq('resume_url', resumeUrl)
@@ -53,10 +54,14 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Résumé not found' }, { status: 404 })
     }
 
+    // Named after the applicant, so a folder of downloads makes sense later.
+    const person = [application.first_name, application.last_name].filter(Boolean).join(' ')
+    const filename = encodeURIComponent(`${person} résumé.pdf`.trim()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+
     return new NextResponse(response.body, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': 'inline; filename="resume.pdf"',
+        'Content-Disposition': `inline; filename="resume.pdf"; filename*=UTF-8''${filename}`,
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'SAMEORIGIN',

@@ -1,44 +1,23 @@
 import { useEffect, useRef } from 'react'
 
+/** Counts a view once a listing has been open for two seconds, once per listing. */
 export function useJobViewTracking(jobId: string | number | null | undefined, userId: string | null | undefined = null) {
-  const hasTracked = useRef(false)
-  const trackingTimeout = useRef<NodeJS.Timeout | null>(null)
+  const tracked = useRef(new Set<string>())
 
   useEffect(() => {
-    if (!jobId || hasTracked.current) return
-
-    // Track view after a short delay to ensure it's a real view
-    trackingTimeout.current = setTimeout(async () => {
+    if (jobId === null || jobId === undefined || tracked.current.has(String(jobId))) return
+    const timer = setTimeout(async () => {
       try {
         const response = await fetch('/api/track-job-view', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            jobId,
-            userId,
-            userAgent: navigator.userAgent,
-            referrer: document.referrer
-          })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId, userId, userAgent: navigator.userAgent, referrer: document.referrer }),
         })
-
-        if (response.ok) {
-          hasTracked.current = true
-        } else {
-          console.error('❌ Failed to track job view')
-        }
-      } catch (error) {
-        console.error('❌ Error tracking job view:', error)
+        if (response.ok) tracked.current.add(String(jobId))
+      } catch {
+        // A missed view is not worth interrupting anyone for.
       }
-    }, 2000) // Track after 2 seconds
-
-    return () => {
-      if (trackingTimeout.current) {
-        clearTimeout(trackingTimeout.current)
-      }
-    }
+    }, 2000)
+    return () => clearTimeout(timer)
   }, [jobId, userId])
-
-  return { hasTracked: hasTracked.current }
 }

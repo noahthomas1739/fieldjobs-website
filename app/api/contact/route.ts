@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { emailTemplates, sendEmail } from '@/lib/email'
+import { render } from '@react-email/render'
+import { ContactMessageEmail } from '@/emails/ContactMessage'
+import { sendEmail } from '@/lib/email'
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
@@ -19,7 +21,8 @@ export async function POST(request: Request) {
   const result = await sendEmail({
     to: employerInquiry ? 'Employers@field-jobs.co' : 'support@field-jobs.co',
     replyTo: email,
-    ...emailTemplates.contactForm(name, email, subject, message),
+    subject: `Contact Form: ${subject}`,
+    html: await render(ContactMessageEmail({ name, email, subject, message })),
   })
 
   if (!result.success) {

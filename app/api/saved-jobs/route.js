@@ -1,3 +1,4 @@
+import { fetchKnownListings } from '@/lib/public-jobs'
 import { checkAccount, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function GET(request) {
@@ -14,21 +15,9 @@ export async function GET(request) {
     const denied = await checkAccount(supabase, userId)
     if (denied) return denied
 
-    const { data: savedJobs, error } = await supabase
+    const { data, error } = await supabase
       .from('saved_jobs')
-      .select(`
-        *,
-        jobs (
-          id,
-          title,
-          company,
-          region,
-          hourly_rate,
-          job_type,
-          primary_industry,
-          created_at
-        )
-      `)
+      .select('id, job_id, created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
 
@@ -37,6 +26,8 @@ export async function GET(request) {
       return Response.json({ error: 'Database error: ' + error.message }, { status: 500 })
     }
 
+    const listings = await fetchKnownListings(data.map((row) => row.job_id))
+    const savedJobs = data.map((row) => ({ ...row, job: listings.get(String(row.job_id)) ?? null }))
     return Response.json({ savedJobs })
   } catch (error) {
     console.error('Server error:', error)

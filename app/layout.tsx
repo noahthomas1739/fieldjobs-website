@@ -1,16 +1,12 @@
-import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import { AuthProvider } from '@/hooks/useAuth'
 import { Navbar } from '@/components/Navbar'
 import Footer from '@/components/Footer'
+import { ConfirmProvider } from '@/components/ui/Confirm'
+import { Toaster } from '@/components/ui/Toast'
+import { gothic } from './font'
 import './globals.css'
-
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-sans-base',
-  display: 'swap',
-})
 
 const measurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
 
@@ -43,9 +39,6 @@ export const metadata: Metadata = {
     telephone: false,
   },
   metadataBase: new URL('https://field-jobs.co'),
-  alternates: {
-    canonical: '/',
-  },
   openGraph: {
     type: 'website',
     locale: 'en_US',
@@ -76,13 +69,17 @@ export const metadata: Metadata = {
   },
 }
 
+export const viewport: Viewport = {
+  themeColor: '#101828',
+}
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
+    <html lang="en" className={gothic.variable}>
       <head>
         {/* Favicon - Gear only for better recognition */}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -109,7 +106,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.variable} ${inter.className} flex min-h-dvh flex-col`}>
+      <body className="flex min-h-dvh flex-col font-sans">
         {measurementId && /^G-[A-Z0-9]+$/.test(measurementId) && (
           <>
             <Script src={`https://www.googletagmanager.com/gtag/js?id=${measurementId}`} strategy="afterInteractive" />
@@ -123,14 +120,17 @@ export default function RootLayout({
             </Script>
           </>
         )}
-        <a href="#main-content" className="sr-only z-[60] rounded bg-white p-3 text-brand-700 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+        <a href="#main-content" className="sr-only z-80 rounded-lg bg-white p-3 font-medium text-brand-700 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
         <AuthProvider>
-          <Navbar />
-          <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-16">
-            {children}
-          </main>
+          <ConfirmProvider>
+            <Navbar />
+            <main id="main-content" tabIndex={-1} className="flex-1">
+              {children}
+            </main>
+          </ConfirmProvider>
         </AuthProvider>
         <Footer />
+        <Toaster />
       </body>
     </html>
   )

@@ -1,36 +1,6 @@
-import { NextResponse } from 'next/server'
-import { createSupabaseRouteClient } from '@/lib/supabase-server'
+import { endPosts } from '@/lib/post-end'
+import { scheduled } from '@/lib/schedule'
+import { createSupabaseAdminClient } from '@/lib/supabase-server'
 
-export async function POST(request) {
-  try {
-    const supabase = await createSupabaseRouteClient()
-
-    const now = new Date()
-    
-    // Update expired free jobs to inactive status
-    const { data: expiredJobs, error } = await supabase
-      .from('jobs')
-      .update({ 
-        status: 'expired',
-        active: false
-      })
-      .eq('is_free_job', true)
-      .eq('active', true)
-      .lte('free_job_expires_at', now.toISOString())
-      .select('id, title, employer_id')
-
-    if (error) {
-      console.error('Error expiring free jobs:', error)
-      return NextResponse.json({ error: 'Database error' }, { status: 500 })
-    }
-
-    return NextResponse.json({
-      success: true,
-      expiredCount: expiredJobs?.length || 0,
-      message: `Expired ${expiredJobs?.length || 0} free jobs`
-    })
-  } catch (error) {
-    console.error('Error in free job expiration:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
-}
+/** Takes down free posts after their 90 days. */
+export const POST = scheduled(async () => ({ ended: await endPosts(createSupabaseAdminClient(), 'free') }))
