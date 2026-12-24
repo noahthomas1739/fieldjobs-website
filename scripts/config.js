@@ -20,18 +20,10 @@ const config = {
     serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY, // Need service key for backend scripts
   },
 
-  // Email Finding Services (FREE TIERS) — tried in order apollo, snov, hunter after website scraping.
+  // Email Finding Services (FREE TIERS) — tried in order snov, hunter after website scraping.
   // Limits are the free allowances checked December 2026; override per provider with
-  // APOLLO_MONTHLY_LIMIT / SNOV_MONTHLY_LIMIT / HUNTER_MONTHLY_LIMIT if a plan changes (0 turns a provider off; Apollo defaults to 0).
+  // SNOV_MONTHLY_LIMIT / HUNTER_MONTHLY_LIMIT if a plan changes (0 turns a provider off).
   emailServices: {
-    // Apollo Free plan cannot call mixed_people/api_search or people/match (403 API_INACCESSIBLE, verified live),
-    // so Apollo is off by default. With a paid Apollo key set APOLLO_MONTHLY_LIMIT to the plan's credits
-    // (the free-plan 75 credits/month apply only in the Apollo app, not the API).
-    // Key: https://app.apollo.io/#/settings/integrations/api (allow mixed_people/api_search and people/match, or use a master key)
-    apollo: {
-      apiKey: process.env.APOLLO_API_KEY,
-      monthlyLimit: envLimit('APOLLO_MONTHLY_LIMIT', 0),
-    },
     // Snov.io Trial — 50 credits/month, renews every 30 days.
     // Keys: Account settings > API (API User ID = client id, API Secret = client secret)
     snov: {

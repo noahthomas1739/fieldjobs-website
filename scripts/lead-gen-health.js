@@ -7,10 +7,9 @@ const config = require('./config');
 const { createClient } = require('@supabase/supabase-js');
 const { getProviderStatuses } = require('./email-finders');
 
-const APOLLO_LIMIT = config.emailServices.apollo.monthlyLimit;
 const SNOV_LIMIT   = config.emailServices.snov.monthlyLimit;
 const HUNTER_LIMIT = config.emailServices.hunter.monthlyLimit;
-const TOTAL_LIMIT  = APOLLO_LIMIT + SNOV_LIMIT + HUNTER_LIMIT;
+const TOTAL_LIMIT  = SNOV_LIMIT + HUNTER_LIMIT;
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -75,10 +74,9 @@ async function getRecentRuns(supabase, scriptName, limit = 10) {
 }
 
 function checkConfig() {
-  const apolloOk = !!config.emailServices.apollo?.apiKey;
   const snovOk   = !!(config.emailServices.snov.clientId && config.emailServices.snov.clientSecret);
   const hunterOk = !!config.emailServices.hunter.apiKey;
-  return { apolloOk, snovOk, hunterOk };
+  return { snovOk, hunterOk };
 }
 
 function printReport({ usage, leads, runs, configStatus, issues, providerStatuses }) {
@@ -87,7 +85,6 @@ function printReport({ usage, leads, runs, configStatus, issues, providerStatuse
   console.log('='.repeat(50));
 
   console.log('\n--- Email finder config ---');
-  console.log(`  Apollo: ${APOLLO_LIMIT <= 0 ? 'off (APOLLO_MONTHLY_LIMIT=0; Free plan has no API access)' : configStatus.apolloOk ? `configured (${APOLLO_LIMIT}/mo)` : 'MISSING — set APOLLO_API_KEY'}`);
   console.log(`  Snov:   ${configStatus.snovOk   ? `configured (${SNOV_LIMIT}/mo)` : 'MISSING — set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET'}`);
   console.log(`  Hunter: ${configStatus.hunterOk ? `configured (${HUNTER_LIMIT}/mo)` : 'MISSING — set HUNTER_API_KEY'}`);
 
@@ -101,13 +98,11 @@ function printReport({ usage, leads, runs, configStatus, issues, providerStatuse
   }
 
   console.log('\n--- Quota usage (this month) ---');
-  const apolloUsed = usage.apollo || 0;
   const snovUsed   = usage.snov   || 0;
   const hunterUsed = usage.hunter || 0;
-  console.log(`  Apollo: ${apolloUsed}/${APOLLO_LIMIT}`);
   console.log(`  Snov:   ${snovUsed}/${SNOV_LIMIT}`);
   console.log(`  Hunter: ${hunterUsed}/${HUNTER_LIMIT}`);
-  console.log(`  Combined remaining: ${Math.max(0, APOLLO_LIMIT - apolloUsed) + Math.max(0, SNOV_LIMIT - snovUsed) + Math.max(0, HUNTER_LIMIT - hunterUsed)}/${TOTAL_LIMIT}`);
+  console.log(`  Combined remaining: ${Math.max(0, SNOV_LIMIT - snovUsed) + Math.max(0, HUNTER_LIMIT - hunterUsed)}/${TOTAL_LIMIT}`);
 
   console.log('\n--- Leads ---');
   console.log(`  Total: ${leads.total}`);
@@ -139,24 +134,19 @@ async function runHealthCheck(options) {
   const issues = [];
 
   const configStatus = checkConfig();
-  if (!(configStatus.apolloOk && APOLLO_LIMIT > 0) && !configStatus.hunterOk && !configStatus.snovOk) {
-    issues.push('No email finder APIs configured (APOLLO_API_KEY / HUNTER_API_KEY / SNOV credentials missing)');
+  if (!configStatus.hunterOk && !configStatus.snovOk) {
+    issues.push('No email finder APIs configured (HUNTER_API_KEY / SNOV credentials missing)');
   }
 
   const usage = await getQuotaUsage(supabase);
-  const apolloUsed = usage.apollo || 0;
   const snovUsed   = usage.snov   || 0;
   const hunterUsed = usage.hunter || 0;
   const totalRemaining =
-    Math.max(0, APOLLO_LIMIT - apolloUsed) +
     Math.max(0, SNOV_LIMIT   - snovUsed)   +
     Math.max(0, HUNTER_LIMIT - hunterUsed);
 
   if (totalRemaining <= 0) {
-    issues.push('All email service quotas exhausted (Apollo/Snov/Hunter)');
-  }
-  if (APOLLO_LIMIT > 0 && !configStatus.apolloOk) {
-    issues.push(`Apollo not configured — missing ${APOLLO_LIMIT} lookups/month (set APOLLO_API_KEY)`);
+    issues.push('All email service quotas exhausted (Snov/Hunter)');
   }
   if (!configStatus.snovOk) {
     issues.push(`Snov not configured — missing ${SNOV_LIMIT} free lookups/month (set SNOV_CLIENT_ID + SNOV_CLIENT_SECRET)`);
@@ -236,16 +226,13 @@ async function getLeadGenStats() {
 
   const hunterUsed = usage.hunter || 0;
   const snovUsed = usage.snov || 0;
-  const apolloUsed = usage.apollo || 0;
   const totalRemaining =
     Math.max(0, HUNTER_LIMIT - hunterUsed) +
-    Math.max(0, SNOV_LIMIT - snovUsed) +
-    Math.max(0, APOLLO_LIMIT - apolloUsed);
+    Math.max(0, SNOV_LIMIT - snovUsed);
 
   return {
     config: configStatus,
     quota: {
-      apollo: { used: apolloUsed, limit: APOLLO_LIMIT },
       snov:   { used: snovUsed,   limit: SNOV_LIMIT },
       hunter: { used: hunterUsed, limit: HUNTER_LIMIT },
       remaining: totalRemaining,

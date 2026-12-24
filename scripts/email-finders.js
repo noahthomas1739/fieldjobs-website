@@ -90,100 +90,6 @@ async function domainHasMx(domain) {
   }
 }
 
-// Titles that can hire traveling crafts, best first.
-const HIRING_TITLE_RANK = [
-  /recruit|talent|staffing|hiring/i,
-  /\bhr\b|human resources|people/i,
-  /operations|project manager|site manager|general manager/i,
-  /owner|president|ceo|coo|founder/i,
-];
-
-function titleRank(title) {
-  if (!title) return HIRING_TITLE_RANK.length + 1;
-  const idx = HIRING_TITLE_RANK.findIndex((re) => re.test(title));
-  return idx === -1 ? HIRING_TITLE_RANK.length : idx;
-}
-
-// ------------------------------------------
-// Apollo (paid keys only: the Free plan gets 403 API_INACCESSIBLE on both endpoints; off unless APOLLO_MONTHLY_LIMIT > 0)
-// Docs: https://docs.apollo.io/reference/people-api-search
-// People search costs 0 credits and returns no email. /people/match reveals it for 1 credit.
-// The API key must allow mixed_people/api_search and people/match (or be a master key).
-// ------------------------------------------
-
-const APOLLO_BASE = 'https://api.apollo.io/api/v1';
-
-function apolloHeaders() {
-  return {
-    'Content-Type': 'application/json',
-    'Cache-Control': 'no-cache',
-    'x-api-key': config.emailServices.apollo.apiKey,
-  };
-}
-
-const apollo = {
-  name: 'apollo',
-  label: 'Apollo',
-  isConfigured: () => !!config.emailServices.apollo?.apiKey,
-  envVars: ['APOLLO_API_KEY'],
-
-  async checkAccount() {
-    await fetchJson('apollo', `${APOLLO_BASE}/usage_stats/api_usage_stats`, {
-      method: 'POST',
-      headers: apolloHeaders(),
-      body: '{}',
-    });
-    // Apollo does not expose a credit balance over the API; the local counter is the source of truth.
-    return {};
-  },
-
-  async find(domain) {
-    const params = new URLSearchParams();
-    params.append('q_organization_domains_list[]', domain);
-    params.set('per_page', '10');
-    [
-      'HR Manager', 'Human Resources', 'Recruiter', 'Talent Acquisition', 'Director of HR',
-      'People Operations', 'Owner', 'President', 'COO', 'General Manager',
-      'Operations Manager', 'Project Manager', 'Site Manager',
-    ].forEach((t) => params.append('person_titles[]', t));
-
-    const search = await fetchJson('apollo', `${APOLLO_BASE}/mixed_people/api_search?${params}`, {
-      method: 'POST',
-      headers: apolloHeaders(),
-    });
-
-    const candidates = (search?.people || [])
-      .filter((p) => p.id && p.has_email !== false)
-      .sort((a, b) => titleRank(a.title) - titleRank(b.title));
-    const pick = candidates[0];
-    if (!pick) return { contact: null, credits: 0 };
-
-    const match = await fetchJson('apollo', `${APOLLO_BASE}/people/match`, {
-      method: 'POST',
-      headers: apolloHeaders(),
-      body: JSON.stringify({ id: pick.id, domain }),
-    });
-
-    const person = match?.person;
-    if (!person?.email || /not_unlocked|email_not_unlocked/i.test(person.email)) {
-      return { contact: null, credits: 0 };
-    }
-
-    const verified = person.email_status === 'verified';
-    return {
-      credits: 1,
-      contact: {
-        email: person.email,
-        name: person.name || `${person.first_name || ''} ${person.last_name || ''}`.trim(),
-        title: person.title || pick.title || null,
-        source: 'apollo',
-        verified,
-        confidence: verified ? 100 : 70,
-      },
-    };
-  },
-};
-
 // ------------------------------------------
 // Snov.io (free Trial plan: 50 credits/month; API availability on Trial is inconsistent in
 // Snov's own docs, so an auth failure disables Snov for the run instead of failing the job)
@@ -346,8 +252,8 @@ const hunter = {
   },
 };
 
-// Chain order: biggest free allowance first, so the smallest budgets are last to be touched.
-const PROVIDERS = [apollo, snov, hunter];
+// Chain order: Snov first, then Hunter.
+const PROVIDERS = [snov, hunter];
 
 function providerLimit(provider) {
   return config.emailServices[provider.name]?.monthlyLimit ?? 0;
