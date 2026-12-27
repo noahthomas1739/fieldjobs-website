@@ -82,7 +82,7 @@ npm run automation:all
 - Rotates 2 industries per week to conserve API quota
 - Finds contacts by scraping the company site, then falling back through Snov, then Hunter (`email-finders.js`)
 - Tracks free credits per provider in `email_service_usage` and, where the provider has an account endpoint (Hunter, Snov), the live balance; a provider is skipped once its credits are used
-- A provider whose credentials are rejected or that reports a quota/rate limit is switched off for the rest of the run, and domains are not marked as tried while no provider was available
+- A provider whose credentials are rejected or that reports a quota/rate limit is switched off for the rest of the run; website scraping still runs. Domains are not marked as tried while no paid provider was available
 - Only saves leads with **verified** emails
 - **Schedule**: Mondays at 8 AM EST
 
@@ -159,9 +159,10 @@ The site smoke check has its own workflow: GitHub Actions → Field Jobs Site Sm
 ## Troubleshooting
 
 ### "No leads generated"
-- Check if email service quotas are exhausted (`email_service_usage` table)
-- Verify API keys are correct in `.env.local` and **GitHub Actions secrets**
-- Make sure each provider is configured (`SNOV_CLIENT_ID`/`SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`); `npm run leads:health` now checks each key against the provider and reports rejected keys and exhausted credits
+- The scheduled lead generator runs on **GitHub Actions**, not Vercel. Snov/Hunter keys must be in GitHub Actions secrets even if they are already set in Vercel.
+- Website scraping still runs when Snov or Hunter keys are rejected or out of credits. A 0-lead run with `credentials rejected` in `automation_runs` usually means GitHub's Snov secrets do not match the working keys.
+- Check if Hunter's live search quota is exhausted (the local `email_service_usage` table can still show 0)
+- Make sure each provider is configured (`SNOV_CLIENT_ID`/`SNOV_CLIENT_SECRET`, `HUNTER_API_KEY`); `npm run leads:health` checks each key against the provider
 - Run `npm run leads:health` or visit `/admin/leads` (set `LEAD_GEN_ADMIN_EMAILS` in Vercel)
 - Check GitHub Issues labeled `lead-gen` for automated alerts
 
