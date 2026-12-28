@@ -1,4 +1,6 @@
--- Run once in Supabase SQL Editor: recruiting contact extracted from listing text
+-- One-shot SQL Editor copy of
+-- supabase/migrations/20261227000000_add_aggregated_jobs_contact_email.sql
+-- Rollback: supabase/rollbacks/20261227000000_add_aggregated_jobs_contact_email.down.sql
 ALTER TABLE aggregated_jobs
   ADD COLUMN IF NOT EXISTS contact_email VARCHAR(200);
 
