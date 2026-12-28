@@ -15,6 +15,7 @@ const {
   getBaseDomain,
   sleep,
 } = require('./email-finders');
+const { paidProvidersWarning } = require('./lead-run-policy');
 const { createClient } = require('@supabase/supabase-js');
 const Anthropic = require('@anthropic-ai/sdk');
 
@@ -529,8 +530,8 @@ function validateEmailServices() {
   console.log(`  Free finder capacity: ${totalCapacity}/${totalLimit} lookups/month (scraping is on top of this)`);
 
   if (totalCapacity === 0) {
-    throw new Error(
-      `No email finder APIs configured. Set ${PROVIDERS.flatMap((p) => p.envVars).join(', ')}.`
+    console.warn(
+      `⚠️  No email finder APIs configured (set ${PROVIDERS.flatMap((p) => p.envVars).join(', ')}). Continuing with website scraping only.`
     );
   }
 
@@ -602,12 +603,8 @@ async function runLeadGenerator() {
     const totalRemaining = activeProviders().reduce((sum, p) => sum + Math.max(0, providerRemaining(p)), 0);
     console.log(`  Combined lookups remaining: ${totalRemaining}`);
 
-    if (totalRemaining <= 0) {
-      console.log('\n⚠️ No finder provider is usable (quota used or credentials rejected) — no new leads until it is fixed or resets.');
-      const results = { saved: 0, skipped: 0, total_remaining: totalRemaining, providers: summarizeProviders() };
-      await completeRunLog(runId, 'completed', { results });
-      return results;
-    }
+    const providerGap = paidProvidersWarning(totalRemaining);
+    if (providerGap) console.log(`\n⚠️ ${providerGap}`);
 
     let totalSaved = 0;
     let totalSkipped = 0;

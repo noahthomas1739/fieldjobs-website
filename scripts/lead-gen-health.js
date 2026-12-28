@@ -6,6 +6,7 @@
 const config = require('./config');
 const { createClient } = require('@supabase/supabase-js');
 const { getProviderStatuses } = require('./email-finders');
+const { shouldFailStrict } = require('./lead-run-policy');
 
 const SNOV_LIMIT   = config.emailServices.snov.monthlyLimit;
 const HUNTER_LIMIT = config.emailServices.hunter.monthlyLimit;
@@ -198,8 +199,11 @@ async function runHealthCheck(options) {
 
   printReport({ usage, leads, runs, configStatus, issues, providerStatuses });
 
-  if (options.strict && issues.length > 0) {
-    console.error(`\n❌ Health check failed (${issues.length} issue(s))`);
+  if (shouldFailStrict({ ...options, issues })) {
+    const failing = options.checkLastRun && !options.weekly
+      ? 'last-run yield'
+      : `${issues.length} issue(s)`;
+    console.error(`\n❌ Health check failed (${failing})`);
     process.exit(1);
   }
 
