@@ -21,6 +21,12 @@ on:
     # Board Employers: Wednesdays 8 AM EST (companies posting on RoadDogJobs / RoadTechs)
     - cron: '0 13 * * 3'
   
+  # Same-repo PRs that touch the Snov checker (so we can verify Actions secrets
+  # without workflow_dispatch permission). Other jobs stay skipped via `if`.
+  pull_request:
+    paths:
+      - 'scripts/snov-auth-check.js'
+
   # Allow manual triggers
   workflow_dispatch:
     inputs:
@@ -272,7 +278,9 @@ jobs:
   # ==========================================
   snov-auth-check:
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.script == 'snov-auth-check'
+    if: |
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' && github.event.inputs.script == 'snov-auth-check'
 
     steps:
       - name: Checkout code
