@@ -214,12 +214,16 @@ CREATE POLICY "Read active listings"
 DROP POLICY IF EXISTS "Users can insert own external job interests" ON external_job_interests;
 CREATE POLICY "Users can insert own external job interests"
   ON external_job_interests FOR INSERT TO authenticated
-  WITH CHECK (auth.uid() = user_id);
+  WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Users can view own external job interests" ON external_job_interests;
 CREATE POLICY "Users can view own external job interests"
   ON external_job_interests FOR SELECT TO authenticated
-  USING (auth.uid() = user_id);
+  USING ((select auth.uid()) = user_id);
+
+REVOKE ALL ON TABLE external_job_interests FROM anon, authenticated, public;
+GRANT SELECT, INSERT ON TABLE external_job_interests TO authenticated;
+GRANT ALL ON TABLE external_job_interests TO service_role;
 
 -- ==========================================
 -- HELPFUL VIEWS
