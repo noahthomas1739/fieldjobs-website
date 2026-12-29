@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { contactDetails, unlockedProfileIds } from '@/lib/candidates'
 import { creditBalance, totalCredits } from '@/lib/credits'
 import { currentSubscription } from '@/lib/subscriptions'
+import { PROFILE_SEEKER_TYPES } from '@/lib/account'
 import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
 export async function POST(request) {
@@ -27,7 +28,7 @@ export async function POST(request) {
       .from('profiles')
       .select('*')
       .eq('id', profileId)
-      .eq('account_type', 'job_seeker')
+      .in('account_type', PROFILE_SEEKER_TYPES)
       .maybeSingle()
     if (candidateError) throw candidateError
     if (!candidate) {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { toCandidate, unlockedProfileIds } from '@/lib/candidates'
 import { searchFor } from '@/lib/listings'
 import { rangesFor } from '@/lib/options'
+import { PROFILE_SEEKER_TYPES } from '@/lib/account'
 import { createSupabaseAdminClient, createSupabaseRouteClient, isEmployerAccount } from '@/lib/supabase-server'
 
 const SHOWN = 50
@@ -30,7 +31,7 @@ export async function GET(request) {
     let query = createSupabaseAdminClient()
       .from('profiles')
       .select('*')
-      .eq('account_type', 'job_seeker')
+      .in('account_type', PROFILE_SEEKER_TYPES)
       .not('resume_url', 'is', null)
       .order('updated_at', { ascending: false })
 
