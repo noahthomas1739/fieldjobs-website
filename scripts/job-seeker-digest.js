@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pilot job-seeker digest: emails profiles with account_type=job_seeker (optionally resume).
+ * Pilot job-seeker digest: emails profiles with account_type jobseeker/job_seeker (optionally resume).
  *
  * Default is DRY RUN (no sends). Use --send only after legal/compliance review.
  *
@@ -60,7 +60,7 @@ async function fetchRecipients(supabase, { requireResume, limit }) {
   let query = supabase
     .from('profiles')
     .select('id, email, first_name, resume_url, email_alerts')
-    .eq('account_type', 'job_seeker')
+    .in('account_type', ['jobseeker', 'job_seeker'])
     .not('email', 'is', null)
     .order('updated_at', { ascending: false })
     .limit(limit);
@@ -75,7 +75,7 @@ async function fetchRecipients(supabase, { requireResume, limit }) {
     let q2 = supabase
       .from('profiles')
       .select('id, email, first_name, resume_url')
-      .eq('account_type', 'job_seeker')
+      .in('account_type', ['jobseeker', 'job_seeker'])
       .not('email', 'is', null)
       .order('updated_at', { ascending: false })
       .limit(limit);
@@ -114,7 +114,7 @@ async function run() {
   console.log(`   Recipients to process: ${recipients.length}\n`);
 
   if (recipients.length === 0) {
-    console.log('Nothing to send. Check profiles (account_type=job_seeker, email set).');
+    console.log('Nothing to send. Check profiles (account_type jobseeker/job_seeker, email set).');
     return;
   }
 
