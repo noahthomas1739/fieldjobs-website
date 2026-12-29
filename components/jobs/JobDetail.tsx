@@ -66,7 +66,24 @@ export function JobDetail({ job, heading = true, sent = false }: { job: Job; hea
 
       {job.isExternal && !sent && (
         <Notice className="mt-4">
-          This listing comes from {job.source === 'usajobs' ? 'USAJOBS' : 'another job site'}. We’ll send the employer your details if the listing gives a contact.
+          {job.source === 'adzuna' ? (
+            <>
+              This listing comes from{' '}
+              <a
+                href="https://www.adzuna.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[23px] min-w-[116px] items-center font-medium underline underline-offset-4"
+              >
+                Adzuna
+              </a>
+              . We don’t email the advertiser — apply on the original listing.
+            </>
+          ) : (
+            <>
+              This listing comes from {job.source === 'usajobs' ? 'USAJOBS' : 'another job site'}. We’ll send the employer your details if the listing gives a contact.
+            </>
+          )}
           {job.externalUrl && (
             <> <a href={job.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-4">Original listing<ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a></>
           )}

@@ -36,6 +36,13 @@ const tradeLabels: Record<string, string> = {
   'welding-qa-ndt': 'Welding, QA & NDT',
   'ie-electrical': 'Instrumentation & electrical',
   'field-pm': 'Field engineering & project management',
+  millwright: 'Millwright',
+  pipe: 'Pipe / 6G / pipefitter',
+  pipefitter: 'Pipefitter',
+  'pipe-welder': 'Pipe welder',
+  boilermaker: 'Boilermaker',
+  cwi: 'CWI',
+  electrician: 'Industrial electrician',
 }
 
 /** Imported listings name industries loosely; this maps them to ours. */

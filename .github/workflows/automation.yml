@@ -23,9 +23,12 @@ on:
   
   # Same-repo PRs that touch the Snov checker (so we can verify Actions secrets
   # without workflow_dispatch permission). Other jobs stay skipped via `if`.
+  # Craft-jobs branches also run a one-shot aggregator --all (workflow_dispatch is 403).
   pull_request:
     paths:
       - 'scripts/snov-auth-check.js'
+      - 'scripts/job-aggregator.js'
+      - 'scripts/config.js'
 
   # Allow manual triggers
   workflow_dispatch:
@@ -44,6 +47,14 @@ on:
           - lead-gen-health
           - board-employers
           - snov-auth-check
+      aggregator_mode:
+        description: 'Job aggregator — daily rotation or every craft × Gulf/SE state'
+        required: false
+        default: 'daily'
+        type: choice
+        options:
+          - daily
+          - all
       digest_limit:
         description: 'Job seeker digest — max recipients (only for job-seeker-digest)'
         required: false
@@ -83,7 +94,8 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       github.event_name == 'schedule' && github.event.schedule == '0 11 * * *' ||
-      github.event_name == 'workflow_dispatch' && (github.event.inputs.script == 'all' || github.event.inputs.script == 'job-aggregator')
+      github.event_name == 'workflow_dispatch' && (github.event.inputs.script == 'all' || github.event.inputs.script == 'job-aggregator') ||
+      github.event_name == 'pull_request' && contains(github.head_ref, 'craft-jobs')
     
     steps:
       - name: Checkout code
@@ -99,7 +111,12 @@ jobs:
         run: npm ci
       
       - name: Run Job Aggregator
-        run: node scripts/job-aggregator.js
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event.inputs.aggregator_mode }}" = "all" ]; then
+            node scripts/job-aggregator.js --all
+          else
+            node scripts/job-aggregator.js
+          fi
       
       - name: Report results
         if: always()

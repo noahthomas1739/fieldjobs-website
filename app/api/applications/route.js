@@ -94,14 +94,19 @@ async function applyToExternalJob(supabase, jobId, userId, applicant) {
   }
   if (insertError) throw insertError
 
-  const employerNotified = await sendNotification(() => notifyRecruiter(listing, applicant))
+  // Adzuna TOS: do not contact advertisers; send seekers through the Adzuna listing link.
+  const employerNotified = listing.source === 'adzuna'
+    ? false
+    : await sendNotification(() => notifyRecruiter(listing, applicant))
   return Response.json({
     success: true,
     isExternal: true,
     employerNotified,
-    message: employerNotified
-      ? 'Application submitted. The employer was notified at the contact on file for this listing.'
-      : 'Application saved on FieldJobs. We couldn’t email the employer. Check the original listing for application instructions.',
+    message: listing.source === 'adzuna'
+      ? 'Application saved on FieldJobs. Open the original Adzuna listing to apply — we don’t email the advertiser.'
+      : employerNotified
+        ? 'Application submitted. The employer was notified at the contact on file for this listing.'
+        : 'Application saved on FieldJobs. We couldn’t email the employer. Check the original listing for application instructions.',
   })
 }
 
