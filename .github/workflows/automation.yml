@@ -21,6 +21,12 @@ on:
     # Board Employers: Wednesdays 8 AM EST (companies posting on RoadDogJobs / RoadTechs)
     - cron: '0 13 * * 3'
   
+  # Same-repo PRs that touch the Snov checker (so we can verify Actions secrets
+  # without workflow_dispatch permission). Other jobs stay skipped via `if`.
+  pull_request:
+    paths:
+      - 'scripts/snov-auth-check.js'
+
   # Allow manual triggers
   workflow_dispatch:
     inputs:
@@ -37,6 +43,7 @@ on:
           - job-seeker-digest
           - lead-gen-health
           - board-employers
+          - snov-auth-check
       digest_limit:
         description: 'Job seeker digest — max recipients (only for job-seeker-digest)'
         required: false
@@ -265,6 +272,27 @@ jobs:
       - name: Report results
         if: always()
         run: echo "Job seeker digest step finished"
+
+  # ==========================================
+  # SNOV AUTH CHECK (manual only — OAuth + credits, no lead-gen)
+  # ==========================================
+  snov-auth-check:
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' && github.event.inputs.script == 'snov-auth-check'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Snov OAuth + credit check
+        run: node scripts/snov-auth-check.js
 
   # ==========================================
   # LEAD GEN HEALTH CHECK
