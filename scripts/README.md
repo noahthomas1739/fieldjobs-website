@@ -71,10 +71,11 @@ npm run automation:all
 ## Script Details
 
 ### Job Aggregator (`job-aggregator.js`)
-- Pulls jobs from Adzuna and JSearch
-- Filters for target industries and candidate-fit relevance
+- Pulls millwright, pipe/6G/pipefitter, boilermaker, CWI, and industrial electrician jobs from Adzuna and JSearch
+- Searches TX–GA Gulf / Southeast states (`where` / `in Texas, USA`, not nationwide engineer queries)
+- Deactivates `aggregated_jobs` past `expires_at` at the start of each run
 - Stores in `aggregated_jobs` table
-- **Schedule**: Every 6 hours
+- **Schedule**: Daily at 6 AM EST (2 crafts × 2 states). Catch-up: `node scripts/job-aggregator.js --all`
 - Logs each run in `automation_runs` with quality metrics (`filtered_out_off_target`, `filtered_out_rate`)
 
 ### Lead Generator (`lead-generator.js`)

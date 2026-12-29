@@ -16,7 +16,7 @@ export type Job = {
   created_at?: string
   start_date?: string | null
   status?: string
-  /** When a post leaves search. Imported listings come down when their source drops them instead. */
+  /** When a post leaves search. Imported listings use `expires_at` from ingest. */
   expiresAt?: string | null
   industry?: string
   jobType?: string
@@ -142,7 +142,7 @@ export const jobPath = (job: Pick<Job, 'id'>) => `/?job=${encodeURIComponent(Str
 export const isUrgent = (job: Job) => !!job.isUrgent || !!job.badges?.includes('urgent')
 
 /** In search, and taking applications. */
-export const isOpen = (job: Job) => job.status === 'active' && (!!job.isExternal || !isPast(job.expiresAt))
+export const isOpen = (job: Job) => job.status === 'active' && !isPast(job.expiresAt)
 
 /** The rows of a job's data plate, skipping anything the listing leaves out. */
 export function jobFacts(job: Job): { label: string; value: string }[] {

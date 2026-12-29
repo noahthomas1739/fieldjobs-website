@@ -49,6 +49,58 @@ const config = {
     },
   },
 
+  // Board ingest (scripts/job-aggregator.js) — Gulf / Southeast crafts.
+  // Lead gen still uses `industries` below; do not reuse those engineer queries here.
+  jobAggregator: {
+    // Adzuna TOS: keep listings fresh; drop ads past expires_at.
+    maxDaysOld: 45,
+    whatExclude: 'aircraft software salesperson recruiter',
+    crafts: [
+      {
+        key: 'millwright',
+        name: 'Millwright',
+        keywords: ['millwright'],
+        titleOnly: true,
+      },
+      {
+        key: 'pipe',
+        name: 'Pipe / 6G / pipefitter',
+        keywords: ['pipefitter', 'pipe welder', '6G welder'],
+        titleOnly: true,
+      },
+      {
+        key: 'boilermaker',
+        name: 'Boilermaker',
+        keywords: ['boilermaker'],
+        titleOnly: true,
+      },
+      {
+        key: 'cwi',
+        name: 'CWI',
+        keywords: ['CWI'],
+        titleOnly: false,
+      },
+      {
+        key: 'electrician',
+        name: 'Industrial electrician',
+        keywords: ['industrial electrician'],
+        titleOnly: true,
+      },
+    ],
+    // TX–GA Gulf belt plus the Southeast states the résumé pool actually lists.
+    locations: [
+      'Texas',
+      'Louisiana',
+      'Mississippi',
+      'Alabama',
+      'Georgia',
+      'Florida',
+      'South Carolina',
+      'North Carolina',
+      'Tennessee',
+    ],
+  },
+
   // Claude API
   claude: {
     apiKey: process.env.CLAUDE_API_KEY,
@@ -59,7 +111,7 @@ const config = {
     apiKey: process.env.RESEND_API_KEY,
   },
 
-  // Target industries — keywords aligned to engineering / field tech resume pool
+  // Target industries for lead generation (not the public job board ingest).
   industries: [
     {
       key: 'nuclear-outage',
