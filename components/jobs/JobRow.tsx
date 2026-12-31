@@ -1,5 +1,6 @@
 import { Bookmark } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
+import { SourceMark } from '@/components/jobs/SourceMark'
 import { Badge } from '@/components/ui/Display'
 import { cn } from '@/components/ui/cn'
 import { industryLabel, durationLabel } from '@/lib/options'
@@ -72,12 +73,13 @@ export function JobRow({ job, href, selected = false, saved, applied, seen = fal
         className="px-5 py-4"
         // The link stretches over the row, so the whole row is one target.
         title={<a href={href} data-job-link onClick={open} className={cn('after:absolute after:inset-0 after:content-[""] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-(--ring)', seen && !selected ? 'text-body' : 'text-ink group-hover:text-brand-800')}>{job.title}</a>}
-        badges={(applied || job.isFeatured || isUrgent(job) || isNew || note) && (
+        badges={(applied || job.isFeatured || isUrgent(job) || isNew || note || job.isExternal) && (
           <>
             {applied && <Badge tone="go" dot>Applied</Badge>}
             {isNew && !applied && <Badge tone="brand" dot>New</Badge>}
             {job.isFeatured && <Badge tone="accent">Featured</Badge>}
             {isUrgent(job) && <Badge tone="accent">Urgent</Badge>}
+            {job.isExternal && <SourceMark job={job} className="text-sm" />}
             {note && <span className="type-label min-w-0 text-sm text-mute">{note}</span>}
           </>
         )}

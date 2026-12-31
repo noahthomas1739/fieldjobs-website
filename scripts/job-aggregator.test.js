@@ -6,6 +6,10 @@ const {
   isGulfSoutheastLocation,
   formatAdzunaLocation,
   getSearchPlan,
+  clip,
+  normalizeEmploymentType,
+  parseRemoteOKPayload,
+  isJSearchQuota,
 } = require('./job-aggregator');
 const config = require('./config');
 
@@ -66,3 +70,38 @@ describe('search plan', () => {
     assert.ok(plan.some((row) => row.keyword === 'CWI' && row.location === 'Georgia'));
   });
 });
+
+describe('varchar-safe fields', () => {
+  it('clips by unicode code point so varchar(n) cannot overflow', () => {
+    assert.equal(clip('A'.repeat(120), 100).length, 100);
+    assert.equal(clip('  millwright  ', 50), 'millwright');
+    assert.equal(clip(undefined, 10), '');
+  });
+
+  it('normalizes JSearch employment types that used to overflow varchar(50)', () => {
+    assert.equal(normalizeEmploymentType('FULLTIME'), 'full_time');
+    assert.equal(normalizeEmploymentType(['FULLTIME', 'CONTRACTOR']), 'fulltime_contractor');
+    assert.ok(normalizeEmploymentType('x'.repeat(200)).length <= 100);
+  });
+});
+
+describe('Remote OK payload', () => {
+  it('skips the legal notice item and keeps job rows', () => {
+    const rows = parseRemoteOKPayload([
+      { legal: 'API Terms of Service: Please link back' },
+      { id: 1, position: 'Remote Millwright', company: 'Acme', url: 'https://remoteok.com/l/1' },
+      { id: 2 },
+    ]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].position, 'Remote Millwright');
+  });
+});
+
+describe('JSearch quota', () => {
+  it('stops on 429 and RapidAPI quota messages', () => {
+    assert.equal(isJSearchQuota(429, {}), true);
+    assert.equal(isJSearchQuota(200, { message: 'You have exceeded the MONTHLY quota' }), true);
+    assert.equal(isJSearchQuota(200, { data: [] }), false);
+  });
+});
+

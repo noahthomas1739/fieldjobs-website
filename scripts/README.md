@@ -39,6 +39,8 @@ HUNTER_API_KEY=           # https://hunter.io/api_keys (50 free credits/month)
 ADZUNA_APP_ID=            # https://developer.adzuna.com (250 free/month)
 ADZUNA_API_KEY=
 JSEARCH_API_KEY=          # https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch (200 free/month)
+USAJOBS_API_KEY=          # https://developer.usajobs.gov/APIRequest/ (free)
+USAJOBS_EMAIL=            # email used when requesting the USAJOBS key
 
 # Admin dashboard (/admin/leads) — comma-separated emails allowed to view ops stats
 LEAD_GEN_ADMIN_EMAILS=noah.thomas@field-jobs.co
@@ -71,12 +73,13 @@ npm run automation:all
 ## Script Details
 
 ### Job Aggregator (`job-aggregator.js`)
-- Pulls millwright, pipe/6G/pipefitter, boilermaker, CWI, and industrial electrician jobs from Adzuna and JSearch
+- Pulls millwright, pipe/6G/pipefitter, boilermaker, CWI, and industrial electrician jobs from **Adzuna**, **JSearch** (daily only), **USAJOBS** (official API), and **Remote OK** (public API)
 - Searches TX–GA Gulf / Southeast states (`where` / `in Texas, USA`, not nationwide engineer queries)
 - Deactivates `aggregated_jobs` past `expires_at` at the start of each run
-- Stores in `aggregated_jobs` table
-- **Schedule**: Daily at 6 AM EST (2 crafts × 2 states). Catch-up: `node scripts/job-aggregator.js --all`
-- Logs each run in `automation_runs` with quality metrics (`filtered_out_off_target`, `filtered_out_rate`)
+- Stores in `aggregated_jobs` with `source`; listings link out to the original board (Adzuna ToS: no emailing advertisers)
+- **Not used for listings:** RoadDogJobs / RoadTechs scrapers — those terms forbid copying job postings
+- **Schedule**: Daily at 6 AM EST (2 crafts × 2 states). Catch-up: `node scripts/job-aggregator.js --all` (`--all` skips JSearch to stay inside RapidAPI quota). Optional: `--sources=usajobs,remoteok`
+- Logs each run in `automation_runs` with quality metrics (`filtered_out_off_target`, `filtered_out_rate`, `saved_by_source`)
 
 ### Lead Generator (`lead-generator.js`)
 - Uses Claude to find relevant companies (excludes existing domains in prompt)
