@@ -10,6 +10,7 @@ import { Dialog, Sheet } from '@/components/ui/Overlay'
 import { toast } from '@/components/ui/Toast'
 import { useValidation } from '@/components/ui/useValidation'
 import { errorText, request, RequestError } from '@/lib/http'
+import { listingRel, neverEmailAdvertiser, sourceName } from '@/lib/job-sources'
 import { noFilters, type Filters, type Job } from '@/lib/listings'
 import { ALERT_FREQUENCIES, EXPERIENCE_LEVELS, EXPERIENCE_YEARS, INDUSTRIES, REGIONS, SEEKER_LEVELS, toIndustryId, toLevel, toRegionId, UNSTATED } from '@/lib/options'
 import { nameFor, suggestName, type JobAlert, type Profile } from '@/lib/seeker'
@@ -24,7 +25,7 @@ function Sent({ job, message, employerNotified, onClose }: { job: Job; message: 
       </p>
       <div className="mt-6 flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
         {job.isExternal && job.externalUrl
-          ? <a href={job.externalUrl} target="_blank" rel="noopener noreferrer" className={textLink + ' inline-flex min-h-11 items-center justify-center px-3'}>Open the original listing</a>
+          ? <a href={job.externalUrl} target="_blank" rel={listingRel(job.source)} className={textLink + ' inline-flex min-h-11 items-center justify-center px-3'}>Open the original listing</a>
           : <ButtonLink href="/dashboard?tab=applied" onClick={onClose} variant="outline">Track it</ButtonLink>}
         <Button onClick={onClose}>Keep looking</Button>
       </div>
@@ -111,7 +112,11 @@ export function ApplySheet({ job, user, onClose, onApplied }: {
             <optgroup label="Level">{SEEKER_LEVELS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</optgroup>
           </SelectField>
           {shown.isExternal ? (
-            <Notice>This employer hears from us by email with the details above. They’ll ask for a résumé if they need one.</Notice>
+            <Notice>
+              {neverEmailAdvertiser(shown.source)
+                ? `We don’t email the advertiser. After you save this, open the original ${sourceName(shown.source)} listing to apply.`
+                : 'This employer hears from us by email with the details above. They’ll ask for a résumé if they need one.'}
+            </Notice>
           ) : (
             <div>
               <h3 className="mb-1.5 text-sm font-medium text-ink">Résumé</h3>

@@ -3,11 +3,13 @@
 import { ArrowUpRight, Bookmark, Check, Share2 } from 'lucide-react'
 import { Structure } from '@/components/brand/Structures'
 import { DataPlate } from '@/components/jobs/DataPlate'
+import { SourceMark } from '@/components/jobs/SourceMark'
 import { shareJob } from '@/components/jobs/share'
 import { Button } from '@/components/ui/Button'
 import { Badge, Notice } from '@/components/ui/Display'
 import { cn } from '@/components/ui/cn'
 import { JobDescription } from '@/lib/formatJobDescription'
+import { listingRel, sourceName } from '@/lib/job-sources'
 import { experienceLabel, toIndustryId } from '@/lib/options'
 import { agoText, isUrgent, postedDays, type Job } from '@/lib/listings'
 
@@ -68,24 +70,24 @@ export function JobDetail({ job, heading = true, sent = false }: { job: Job; hea
         <Notice className="mt-4">
           {job.source === 'adzuna' ? (
             <>
-              This listing comes from{' '}
-              <a
-                href="https://www.adzuna.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[23px] min-w-[116px] items-center font-medium underline underline-offset-4"
-              >
-                Adzuna
-              </a>
-              . We don’t email the advertiser — apply on the original listing.
+              This listing comes from <SourceMark job={job} />. We don’t email the advertiser — apply on the original listing.
+            </>
+          ) : job.source === 'usajobs' ? (
+            <>
+              This listing comes from <SourceMark job={job} />. FieldJobs is not operated, sponsored, approved, or endorsed by OPM.
+              Apply on the official USAJOBS announcement. Retrieved {agoText(postedDays(job)).toLowerCase() || 'recently'}.
+            </>
+          ) : job.source === 'remoteok' ? (
+            <>
+              This listing comes from <SourceMark job={job} />. Apply on the Remote OK listing.
             </>
           ) : (
             <>
-              This listing comes from {job.source === 'usajobs' ? 'USAJOBS' : 'another job site'}. We’ll send the employer your details if the listing gives a contact.
+              This listing comes from {sourceName(job.source)}. Apply on the original listing — we don’t email the advertiser.
             </>
           )}
           {job.externalUrl && (
-            <> <a href={job.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-4">Original listing<ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a></>
+            <> <a href={job.externalUrl} target="_blank" rel={listingRel(job.source)} className="inline-flex items-center gap-1 font-medium underline underline-offset-4">Original listing<ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a></>
           )}
         </Notice>
       )}

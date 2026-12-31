@@ -1,4 +1,5 @@
 import { notifyEmployer, notifyRecruiter, notifyRejection } from '@/lib/application-emails'
+import { neverEmailAdvertiser, sourceName } from '@/lib/job-sources'
 import { isPast, postEnd } from '@/lib/post-end'
 import { checkAccount, createSupabaseAdminClient, createSupabaseRouteClient } from '@/lib/supabase-server'
 
@@ -94,16 +95,18 @@ async function applyToExternalJob(supabase, jobId, userId, applicant) {
   }
   if (insertError) throw insertError
 
-  // Adzuna TOS: do not contact advertisers; send seekers through the Adzuna listing link.
-  const employerNotified = listing.source === 'adzuna'
+  // Adzuna forbids contacting advertisers. USAJOBS requires apply-on-announcement.
+  // JSearch / Remote OK: link out; do not email scraped contacts.
+  const employerNotified = neverEmailAdvertiser(listing.source)
     ? false
     : await sendNotification(() => notifyRecruiter(listing, applicant))
+  const origin = sourceName(listing.source)
   return Response.json({
     success: true,
     isExternal: true,
     employerNotified,
-    message: listing.source === 'adzuna'
-      ? 'Application saved on FieldJobs. Open the original Adzuna listing to apply — we don’t email the advertiser.'
+    message: neverEmailAdvertiser(listing.source)
+      ? `Application saved on FieldJobs. Open the original ${origin} listing to apply — we don’t email the advertiser.`
       : employerNotified
         ? 'Application submitted. The employer was notified at the contact on file for this listing.'
         : 'Application saved on FieldJobs. We couldn’t email the employer. Check the original listing for application instructions.',
